@@ -1,0 +1,1 @@
+{"description":"Khavora food delivery platform, Phase 1 local build. Customer app, student rider app and the Check Centre in one Node server.","engines":{"node":">=18"},"name":"khavora-app","private":true,"scripts":{"start":"node server.js"},"type":"commonjs","version":"0.1.0"}
