@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join Khavora as a restaurant</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">Khav<span>ora</span></div>
+  <div class="sub">For restaurants</div>
+</div>
+<div class="wrap">
+  <div id="jmsg"></div>
+  <div class="card">
+    <h3>Join Khavora</h3>
+    <p class="note">Joining and listing are free. There is no subscription and no commission. Your menu prices must include GST, so the price the customer sees is the price he pays. Every application is checked personally at the Check Centre before the restaurant goes live.</p>
+    <div class="field"><label>Restaurant name</label><input id="jName" type="text"></div>
+    <div class="field"><label>Owner name</label><input id="jOwner" type="text"></div>
+    <div class="field"><label>Owner mobile number</label><input id="jPhone" type="tel" maxlength="10"></div>
+    <div class="field"><label>Short line about your food</label><input id="jTag" type="text"></div>
+    <div class="field"><label>Area</label><input id="jArea" type="text" placeholder="Example: Law Gate, Phagwara"></div>
+    <div class="field"><label>Location point</label>
+      <select id="jPoint">
+        <option value="0">LPU Hostel Block</option>
+        <option value="1">Law Gate</option>
+        <option value="2">LPU Main Gate</option>
+        <option value="3">Phagwara Bus Stand</option>
+      </select>
+    </div>
+    <div class="field"><label>Cuisines, separated by commas</label><input id="jCuisines" type="text" placeholder="North Indian, Chinese"></div>
+    <div class="field"><label>Cost for two, in rupees</label><input id="jCost" type="number" value="300"></div>
+    <div class="field"><label>FSSAI licence number</label><input id="jFssai" type="text"></div>
+    <div class="field"><label>GSTIN</label><input id="jGstin" type="text"></div>
+    <div class="field"><label><input type="checkbox" id="jVeg"> Pure veg restaurant</label></div>
+    <button class="btn btn-green" id="jBtn">Send application</button>
+    <p class="note mt">After approval you get your menu added and your restaurant goes live for customers within 3 km.</p>
+  </div>
+</div>
+<script>
+const POINTS = [
+  { lat: 31.2536, lng: 75.7021 }, { lat: 31.2558, lng: 75.7046 },
+  { lat: 31.2589, lng: 75.7089 }, { lat: 31.2243, lng: 75.7708 }
+];
+const $ = id => document.getElementById(id);
+$('jBtn').addEventListener('click', async () => {
+  const pt = POINTS[Number($('jPoint').value)];
+  try {
+    const res = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      name: $('jName').value, ownerName: $('jOwner').value, ownerPhone: $('jPhone').value,
+      tagline: $('jTag').value, area: $('jArea').value, lat: pt.lat, lng: pt.lng,
+      cuisines: $('jCuisines').value, costForTwo: Number($('jCost').value),
+      fssai: $('jFssai').value, gstin: $('jGstin').value, pureVeg: $('jVeg').checked
+    }) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'Something went wrong.');
+    $('jmsg').innerHTML = '<div class="okbox">' + d.message + '</div>';
+  } catch (e) { $('jmsg').innerHTML = '<div class="err">' + e.message + '</div>'; }
+});
+</script>
+</body>
+</html>

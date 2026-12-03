@@ -1,0 +1,405 @@
+'use strict';
+const POINTS = [
+  { label: 'LPU Hostel Block', lat: 31.2536, lng: 75.7021 },
+  { label: 'Law Gate', lat: 31.2558, lng: 75.7046 },
+  { label: 'LPU Main Gate', lat: 31.2589, lng: 75.7089 },
+  { label: 'Phagwara Bus Stand', lat: 31.2243, lng: 75.7708 }
+];
+let token = localStorage.getItem('kh_token') || '';
+let me = null;
+let loc = JSON.parse(localStorage.getItem('kh_loc') || 'null') || POINTS[0];
+let cards = [];
+let cart = { restaurantId: null, items: {} };
+let currentRest = null;
+let activeCuisine = '';
+let vegOnly = false;
+let ordersTimer = null;
+
+const $ = id => document.getElementById(id);
+function msg(html, cls) { $('msg').innerHTML = html ? '<div class="' + (cls || 'toast') + '">' + html + '</div>' : ''; }
+async function api(path, opts) {
+  opts = opts || {};
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function cartCount() { return Object.values(cart.items).reduce((s, q) => s + q, 0); }
+function cartTotal() {
+  if (!currentRest) return 0;
+  return Object.entries(cart.items).reduce((s, [id, q]) => {
+    const d = currentRest.menu.find(m => m.id === id);
+    return s + (d ? d.price * q : 0);
+  }, 0);
+}
+function show(view) {
+  for (const v of ['homeView', 'restView', 'cartView', 'ordersView']) $(v).classList.toggle('hidden', v !== view);
+  window.scrollTo(0, 0);
+  if (view !== 'ordersView' && ordersTimer) { clearInterval(ordersTimer); ordersTimer = null; }
+}
+
+/* ---------- location ---------- */
+function initLoc() {
+  $('locSelect').innerHTML = POINTS.map((p, i) => '<option value="' + i + '">' + esc(p.label) + '</option>').join('');
+  const idx = POINTS.findIndex(p => p.label === loc.label);
+  $('locSelect').value = idx >= 0 ? idx : 0;
+  $('locLine').textContent = 'Deliver to: ' + loc.label;
+  $('locSelect').addEventListener('change', () => {
+    loc = POINTS[Number($('locSelect').value)];
+    localStorage.setItem('kh_loc', JSON.stringify(loc));
+    $('locLine').textContent = 'Deliver to: ' + loc.label;
+    loadHome();
+  });
+  $('geoBtn').addEventListener('click', () => {
+    if (!navigator.geolocation) return msg('This browser cannot share your location. Please choose a point instead.', 'err');
+    navigator.geolocation.getCurrentPosition(pos => {
+      loc = { label: 'My current location', lat: pos.coords.latitude, lng: pos.coords.longitude };
+      localStorage.setItem('kh_loc', JSON.stringify(loc));
+      $('locLine').textContent = 'Deliver to: My current location';
+      loadHome();
+    }, () => msg('Location was not shared. Please choose a point instead.', 'err'));
+  });
+}
+
+/* ---------- login ---------- */
+async function refreshMe() {
+  if (!token) { me = null; $('loginBtn').textContent = 'Log in'; return; }
+  try {
+    const d = await api('/api/customer/me');
+    me = d;
+    $('loginBtn').textContent = d.customer.name.split(' ')[0];
+  } catch (e) { token = ''; localStorage.removeItem('kh_token'); me = null; }
+}
+$('loginBtn').addEventListener('click', () => {
+  if (token) { msg('You are logged in as ' + esc(me ? me.customer.name : '') + ' on ' + esc(me ? me.customer.mobile : '') + '.'); return; }
+  $('loginCard').classList.toggle('hidden');
+});
+$('liSend').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/customer/login', { method: 'POST', body: { mobile: $('liMobile').value, name: $('liName').value } });
+    $('otpBox').classList.remove('hidden');
+    $('otpNote').textContent = d.note + ' Your code is ' + d.demoOtp + '.';
+  } catch (e) { msg(e.message, 'err'); }
+});
+$('liVerify').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/customer/verify', { method: 'POST', body: { mobile: $('liMobile').value, otp: $('liOtp').value } });
+    token = d.token; localStorage.setItem('kh_token', token);
+    $('loginCard').classList.add('hidden');
+    await refreshMe();
+    msg('Welcome, ' + esc(d.customer.name) + '. You are logged in.', 'okbox');
+  } catch (e) { msg(e.message, 'err'); }
+});
+
+/* ---------- home and listing ---------- */
+async function loadHome() {
+  show('homeView');
+  try {
+    const d = await api('/api/restaurants?lat=' + loc.lat + '&lng=' + loc.lng);
+    cards = d.restaurants;
+    renderCuisines();
+    renderList();
+  } catch (e) { msg(e.message, 'err'); }
+}
+function renderCuisines() {
+  const set = new Set();
+  cards.forEach(c => c.cuisines.forEach(x => set.add(x)));
+  $('cuisineChips').innerHTML = Array.from(set).map(c =>
+    '<button class="chip' + (activeCuisine === c ? ' on' : '') + '" data-cuisine="' + esc(c) + '">' + esc(c) + '</button>').join('');
+  document.querySelectorAll('[data-cuisine]').forEach(b => b.addEventListener('click', () => {
+    activeCuisine = activeCuisine === b.dataset.cuisine ? '' : b.dataset.cuisine;
+    renderCuisines(); renderList();
+  }));
+}
+function renderList() {
+  const q = $('searchBox').value.trim().toLowerCase();
+  const sort = $('sortSel').value;
+  let list = cards.slice();
+  let filtered = false;
+  if (q) { list = list.filter(c => c.name.toLowerCase().includes(q) || c.cuisines.join(' ').toLowerCase().includes(q)); filtered = true; }
+  if (vegOnly) { list = list.filter(c => c.pureVeg); filtered = true; }
+  if (activeCuisine) { list = list.filter(c => c.cuisines.includes(activeCuisine)); filtered = true; }
+  if (sort === 'rating') list.sort((a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0));
+  else if (sort === 'costLow') list.sort((a, b) => a.costForTwo - b.costForTwo);
+  else if (sort === 'costHigh') list.sort((a, b) => b.costForTwo - a.costForTwo);
+  else if (sort === 'time') list.sort((a, b) => a.deliveryMinutes - b.deliveryMinutes);
+  else if (filtered) list.sort((a, b) => a.distanceKm - b.distanceKm);
+  if (!list.length) {
+    $('restList').innerHTML = '<div class="card center"><h3>No restaurant within 3 km</h3><p class="note">Nothing is open near this point right now. Try another location point above.</p></div>';
+    return;
+  }
+  $('restList').innerHTML = list.map(c =>
+    '<div class="rest-card" data-rest="' + c.id + '">' +
+    '<div class="rest-head"><div class="rest-name">' + esc(c.name) + ' ' + (c.isNew ? '<span class="tag">New</span>' : '') + '</div>' +
+    (c.showRating ? '<span class="rating-pill">' + c.ratingAvg + ' (' + c.ratingCount + ')</span>' : '') + '</div>' +
+    '<div class="meta">' + esc(c.tagline) + '</div>' +
+    '<div class="meta">' + esc(c.cuisines.join(', ')) + (c.pureVeg ? ' · Pure veg' : '') + '</div>' +
+    '<div class="meta">' + c.distanceKm + ' km away · about ' + c.deliveryMinutes + ' min · Rs ' + c.costForTwo + ' for two</div>' +
+    '<div class="badge-line"><span class="split-badge">' + esc(c.deliveryBadge) + '. The restaurant pays the other half.</span></div>' +
+    '</div>').join('');
+  document.querySelectorAll('[data-rest]').forEach(el => el.addEventListener('click', () => openRestaurant(el.dataset.rest)));
+}
+$('searchBox').addEventListener('input', renderList);
+$('sortSel').addEventListener('change', renderList);
+$('vegChip').addEventListener('click', () => { vegOnly = !vegOnly; $('vegChip').classList.toggle('on', vegOnly); renderList(); });
+$('ordersBtn').addEventListener('click', loadOrders);
+
+/* ---------- restaurant page ---------- */
+async function openRestaurant(id) {
+  try {
+    const d = await api('/api/restaurants/' + id + '?lat=' + loc.lat + '&lng=' + loc.lng);
+    if (cart.restaurantId && cart.restaurantId !== id && cartCount() > 0) {
+      if (!confirm('Your cart has items from another restaurant. Start a fresh cart here?')) return;
+      cart = { restaurantId: id, items: {} };
+    }
+    if (cart.restaurantId !== id) cart = { restaurantId: id, items: cart.restaurantId === id ? cart.items : {} };
+    currentRest = d;
+    renderRestaurant();
+    show('restView');
+  } catch (e) { msg(e.message, 'err'); }
+}
+function renderRestaurant() {
+  const r = currentRest;
+  const cats = [];
+  r.menu.forEach(m => { if (!cats.includes(m.category)) cats.push(m.category); });
+  let html = '<button class="btn btn-ghost btn-small" id="backBtn">Back to restaurants</button>' +
+    '<div class="card"><div class="rest-head"><div class="rest-name" style="font-size:20px">' + esc(r.name) + ' ' + (r.isNew ? '<span class="tag">New</span>' : '') + '</div>' +
+    (r.ratingAvg ? '<span class="rating-pill">' + r.ratingAvg + ' (' + r.ratingCount + ')</span>' : '') + '</div>' +
+    '<div class="meta">' + esc(r.tagline) + '</div><div class="meta">' + esc(r.area) + '</div>' +
+    '<div class="meta">' + esc(r.cuisines.join(', ')) + (r.pureVeg ? ' · Pure veg' : '') + ' · ' + r.distanceKm + ' km · about ' + r.deliveryMinutes + ' min</div>' +
+    '<div class="meta">FSSAI licence: ' + esc(r.fssai) + '</div>' +
+    '<p class="note mt"><strong>Prices include GST.</strong> The price you see is the price you pay.</p>' +
+    '<div class="badge-line"><span class="split-badge">Delivery Rs 50. You pay Rs 25. The restaurant pays Rs 25.</span></div>' +
+    '<p class="note mt">You can also choose a student delivery partner at checkout and set your own delivery charge.</p></div>';
+  for (const cat of cats) {
+    html += '<div class="menu-cat">' + esc(cat) + '</div>';
+    for (const m of r.menu.filter(x => x.category === cat)) {
+      const q = cart.items[m.id] || 0;
+      html += '<div class="dish"><div><div class="nm"><span class="veg-mark' + (m.veg ? '' : ' nonveg') + '"></span>' + esc(m.name) + '</div><div class="pr">Rs ' + m.price + '</div></div>' +
+        '<div class="stepper"><button data-dec="' + m.id + '">−</button><span class="qty">' + q + '</span><button data-inc="' + m.id + '">+</button></div></div>';
+    }
+  }
+  $('restView').innerHTML = html;
+  $('backBtn').addEventListener('click', loadHome);
+  document.querySelectorAll('[data-inc]').forEach(b => b.addEventListener('click', () => { cart.items[b.dataset.inc] = (cart.items[b.dataset.inc] || 0) + 1; renderRestaurant(); updateCartBar(); }));
+  document.querySelectorAll('[data-dec]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dec; cart.items[id] = Math.max(0, (cart.items[id] || 0) - 1); if (!cart.items[id]) delete cart.items[id]; renderRestaurant(); updateCartBar(); }));
+  updateCartBar();
+}
+function updateCartBar() {
+  const n = cartCount();
+  $('cartBar').style.display = n > 0 && currentRest ? 'block' : 'none';
+  if (n > 0) $('cartBarText').textContent = n + ' item' + (n > 1 ? 's' : '') + ' · Rs ' + cartTotal();
+}
+$('cartBarBtn').addEventListener('click', renderCart);
+
+/* ---------- cart and checkout ---------- */
+function renderCart() {
+  if (!currentRest || cartCount() === 0) { msg('Your cart is empty.', 'err'); return; }
+  const r = currentRest;
+  const food = cartTotal();
+  const saved = (me && me.customer.addresses) || [];
+  let html = '<button class="btn btn-ghost btn-small" id="backToRest">Back to menu</button><div class="card"><h3>Your cart</h3>';
+  for (const [id, q] of Object.entries(cart.items)) {
+    const d = r.menu.find(m => m.id === id);
+    if (!d) continue;
+    html += '<div class="bill-row"><span>' + esc(d.name) + ' × ' + q + '</span><span>Rs ' + (d.price * q) + '</span></div>';
+  }
+  html += '</div><div class="card"><h3>Delivery address</h3>';
+  if (saved.length) {
+    html += '<div class="field"><label>Saved addresses</label><select id="addrSel">' +
+      saved.map((a, i) => '<option value="' + i + '">' + esc(a.label) + ': ' + esc(a.text) + '</option>').join('') +
+      '<option value="new">Add a new address</option></select></div>';
+  }
+  html += '<div id="addrForm">' +
+    '<div class="field"><label>Full address</label><textarea id="addrText" rows="2" placeholder="Room, block, street, landmark"></textarea></div>' +
+    '<div class="field"><label>Area point</label><select id="addrPoint">' + POINTS.map((p, i) => '<option value="' + i + '">' + esc(p.label) + '</option>').join('') + '</select></div>' +
+    '<div class="field"><label>Area name</label><input id="addrArea" type="text" placeholder="Example: Law Gate"></div>' +
+    '<label class="small"><input type="checkbox" id="addrSave" checked> Save this address</label></div>';
+  html += '</div><div class="card"><h3>How should this reach you?</h3>' +
+    '<div class="field"><label><input type="radio" name="dtype" value="own" checked> Restaurant delivery. Delivery Rs 50, you pay Rs 25 and the restaurant pays Rs 25.</label></div>' +
+    '<div class="field"><label><input type="radio" name="dtype" value="rider"> Student delivery partner. You set the delivery charge. Your request goes to student delivery partners near the restaurant, and the first one who accepts takes it.</label></div>' +
+    '<div id="riderBox" class="hidden">' +
+    '<div class="field"><label>Your delivery charge, in rupees</label><input id="riderCharge" type="number" min="10" max="300" value="' + (r.suggestedRiderCharge || 40) + '"></div>' +
+    '<p class="note">For this trip, a delivery charge of about Rs ' + (r.suggestedRiderCharge || 40) + ' is common. This is guidance only. The charge is fully your decision, and a higher charge is more likely to be accepted quickly.</p>' +
+    '<div class="rule-box"><strong>Please read this before you pay.</strong> You can cancel this request and get your money back only until a delivery partner accepts it. The moment a delivery partner accepts, no money comes back if you cancel. If a delivery partner accepts and later drops the request himself, your request goes back to the open list and the cancel option returns.</div>' +
+    '<p class="note">The delivery partner pays the restaurant from his own pocket and gets the order amount plus your delivery charge after you confirm delivery with your code.</p></div>' +
+    '<div id="ownBox"><p class="note">Payment for restaurant delivery can be online now, or cash when the food reaches you.</p></div>' +
+    '</div>';
+  html += '<div class="card"><h3>Bill</h3><div id="billBox"></div>' +
+    '<div class="field"><label>Payment</label><select id="paySel"><option value="online">Pay online now (test mode, no real money moves)</option><option value="cod" id="codOpt">Cash on delivery</option></select></div>' +
+    '<p class="note">When you pay online, the platform holds your money. It is released only after your delivery is confirmed.</p>' +
+    '<button class="btn btn-green mt" id="placeBtn">Place order</button></div>';
+  $('cartView').innerHTML = html;
+  show('cartView');
+  $('cartBar').style.display = 'none';
+  $('backToRest').addEventListener('click', () => { show('restView'); updateCartBar(); });
+  const addrSel = $('addrSel');
+  if (addrSel) {
+    if (addrSel.value !== 'new') $('addrForm').classList.add('hidden');
+    addrSel.addEventListener('change', () => { $('addrForm').classList.toggle('hidden', addrSel.value !== 'new'); });
+  }
+  document.querySelectorAll('[name="dtype"]').forEach(radio => radio.addEventListener('change', syncDeliveryType));
+  $('paySel').addEventListener('change', renderBill);
+  $('riderCharge').addEventListener('input', renderBill);
+  $('placeBtn').addEventListener('click', placeOrder);
+  syncDeliveryType();
+}
+function deliveryType() { const el = document.querySelector('[name="dtype"]:checked'); return el ? el.value : 'own'; }
+function syncDeliveryType() {
+  const t = deliveryType();
+  $('riderBox').classList.toggle('hidden', t !== 'rider');
+  $('ownBox').classList.toggle('hidden', t === 'rider');
+  if (t === 'rider') { $('paySel').value = 'online'; $('codOpt').disabled = true; } else { $('codOpt').disabled = false; }
+  renderBill();
+}
+function discountNow() {
+  return me && me.discount && me.discount.ok ? 30 : 0;
+}
+function renderBill() {
+  const food = cartTotal();
+  const t = deliveryType();
+  const disc = discountNow();
+  let rows = '<div class="bill-row"><span>Food total</span><span>Rs ' + food + '</span></div>';
+  let total;
+  if (t === 'rider') {
+    const ch = Math.max(0, parseInt($('riderCharge').value, 10) || 0);
+    rows += '<div class="bill-row"><span>Delivery charge set by you</span><span>Rs ' + ch + '</span></div>';
+    total = food + ch;
+  } else {
+    rows += '<div class="bill-row"><span>Delivery, your half of Rs 50</span><span>Rs 25</span></div>';
+    total = food + 25;
+  }
+  if (disc) { rows += '<div class="bill-row"><span>First order offer</span><span>Rs 30 off</span></div>'; total -= disc; }
+  rows += '<div class="bill-row total"><span>To pay</span><span>Rs ' + total + '</span></div>';
+  if (disc) rows += '<p class="note mt">The first order offer of Rs 30 is applied from the platform pool.</p>';
+  $('billBox').innerHTML = rows;
+}
+async function placeOrder() {
+  if (!token) { $('loginCard').classList.remove('hidden'); window.scrollTo(0, 0); msg('Please log in first so we can place your order.', 'err'); return; }
+  let address;
+  const addrSel = $('addrSel');
+  if (addrSel && addrSel.value !== 'new') {
+    const a = me.customer.addresses[Number(addrSel.value)];
+    address = { label: a.label, text: a.text, area: a.area, lat: a.lat, lng: a.lng };
+  } else {
+    const pt = POINTS[Number($('addrPoint').value)];
+    address = { label: 'Home', text: $('addrText').value, area: $('addrArea').value || pt.label, lat: pt.lat, lng: pt.lng };
+    if ($('addrSave').checked) {
+      try { await api('/api/customer/addresses', { method: 'POST', body: { address } }); await refreshMe(); } catch (e) { /* saving is optional */ }
+    }
+  }
+  const t = deliveryType();
+  try {
+    const d = await api('/api/orders', {
+      method: 'POST',
+      body: {
+        restaurantId: currentRest.id,
+        items: Object.entries(cart.items).map(([id, qty]) => ({ id, qty })),
+        address, deliveryType: t,
+        riderCharge: t === 'rider' ? parseInt($('riderCharge').value, 10) : undefined,
+        paymentMethod: $('paySel').value
+      }
+    });
+    cart = { restaurantId: null, items: {} };
+    await refreshMe();
+    msg('Order placed. Your order number is ' + d.order.num + '.', 'okbox');
+    loadOrders(d.order.id);
+  } catch (e) { msg(e.message, 'err'); }
+}
+
+/* ---------- orders and tracking ---------- */
+const OWN_STEPS = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Picked up', 'On the way', 'Delivered'];
+const RIDER_STEPS = ['Request sent', 'Looking for a rider', 'Rider accepted', 'Picked up', 'Delivered'];
+async function loadOrders(focusId) {
+  if (!token) { $('loginCard').classList.remove('hidden'); window.scrollTo(0, 0); msg('Please log in to see your orders.', 'err'); return; }
+  show('ordersView');
+  const render = async () => {
+    try {
+      const d = await api('/api/orders/mine');
+      if (!d.orders.length) { $('ordersView').innerHTML = '<div class="card center"><h3>No orders yet</h3><p class="note">Your orders will appear here.</p></div>'; return; }
+      $('ordersView').innerHTML = d.orders.map(o => orderHtml(o)).join('');
+      wireOrderButtons(d.orders);
+    } catch (e) { msg(e.message, 'err'); }
+  };
+  await render();
+  if (ordersTimer) clearInterval(ordersTimer);
+  ordersTimer = setInterval(render, 5000);
+}
+function stepsHtml(o) {
+  if (o.stage === 'Cancelled') return '<p class="note"><span class="tag tag-red">Cancelled</span> This order was cancelled.</p>';
+  if (o.stage === 'Declined') return '<p class="note"><span class="tag tag-red">Declined</span> The restaurant could not take this order.</p>';
+  const steps = o.type === 'rider' ? RIDER_STEPS : OWN_STEPS;
+  const current = o.type === 'rider'
+    ? (o.stage === 'Looking for a rider' ? 1 : o.stage === 'Rider accepted' ? 2 : o.stage === 'Picked up' ? 3 : o.stage === 'Delivered' ? 4 : 1)
+    : OWN_STEPS.indexOf(o.stage);
+  return '<ul class="steps">' + steps.map((s, i) =>
+    '<li class="' + (i < current ? 'done' : i === current ? 'now' : '') + '">' + s + '</li>').join('') + '</ul>';
+}
+function orderHtml(o) {
+  let html = '<div class="card"><div class="flex-between"><h3>Order ' + o.num + '</h3><span class="tag ' + (o.type === 'rider' ? 'tag-blue' : 'tag-grey') + '">' + (o.type === 'rider' ? 'Student delivery partner' : 'Restaurant delivery') + '</span></div>' +
+    '<div class="meta">' + esc(o.restaurantName) + ' · ' + new Date(o.createdAt).toLocaleString() + '</div>' +
+    o.items.map(i => '<div class="bill-row"><span>' + esc(i.name) + ' × ' + i.qty + '</span><span>Rs ' + i.lineTotal + '</span></div>').join('') +
+    '<div class="bill-row"><span>Delivery</span><span>Rs ' + o.deliveryCustomer + '</span></div>' +
+    (o.discount ? '<div class="bill-row"><span>First order offer</span><span>Rs 30 off</span></div>' : '') +
+    '<div class="bill-row total"><span>Paid total</span><span>Rs ' + o.grandTotal + '</span></div>' +
+    '<p class="note">Payment: ' + (o.paymentMethod === 'online' ? 'Paid online' : 'Cash on delivery') + '. State: ' + esc(o.paymentState) + '.</p>' +
+    '<p class="note">Deliver to: ' + esc(o.addressText) + (o.addressArea ? ' (' + esc(o.addressArea) + ')' : '') + '</p>' +
+    stepsHtml(o);
+  if (o.type === 'rider' && o.stage !== 'Delivered' && o.stage !== 'Cancelled') {
+    if (o.stage === 'Looking for a rider') {
+      html += '<p class="note">Your request is open to student delivery partners near the restaurant. The first one who accepts takes it.</p>';
+      for (const c of o.counters) {
+        html += '<div class="warn-box"><strong>Counter offer.</strong> ' + esc(c.riderName) + ' asks for a delivery charge of Rs ' + c.charge + ' instead of Rs ' + o.deliveryCustomer + '. This offer closes in <span class="countdown" data-exp="' + c.expiresAt + '"></span> seconds. If you accept, only this delivery partner gets your order, at Rs ' + c.charge + '.' +
+          '<div class="flex mt"><button class="btn btn-green btn-small" data-counter-accept="' + c.id + '" data-order="' + o.id + '">Accept at Rs ' + c.charge + '</button>' +
+          '<button class="btn btn-ghost btn-small" data-counter-decline="' + c.id + '" data-order="' + o.id + '">Decline</button></div></div>';
+      }
+    }
+    if (o.riderName) html += '<p class="note">Your delivery partner is <strong>' + esc(o.riderName) + '</strong>.</p>';
+    if (o.stage === 'Rider accepted' || o.stage === 'Picked up') {
+      html += '<div class="code-box"><div class="small">Show this delivery code to your delivery partner</div><div class="code">' + o.deliveryCode + '</div><div class="small">He enters this code to complete your delivery.</div></div>';
+    }
+    if (o.canCancel) {
+      html += '<div class="rule-box">You can still cancel and get your money back, because no delivery partner has accepted yet.</div>' +
+        '<button class="btn btn-danger" data-cancel="' + o.id + '">Cancel and refund my money</button>';
+    } else if (o.stage === 'Rider accepted' || o.stage === 'Picked up') {
+      html += '<div class="warn-box">A delivery partner has accepted this request, so cancellation and refund are now closed.</div>';
+    }
+  }
+  if (o.type === 'own' && (o.stage === 'Picked up' || o.stage === 'On the way')) {
+    html += '<button class="btn btn-green" data-confirm="' + o.id + '">Confirm delivery</button>';
+  }
+  if (o.type === 'own' && o.canCancel) {
+    html += '<button class="btn btn-danger mt" data-cancel="' + o.id + '">Cancel this order</button>';
+  }
+  html += '</div>';
+  return html;
+}
+function wireOrderButtons(orders) {
+  document.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
+    try { await api('/api/orders/' + b.dataset.cancel + '/cancel', { method: 'POST', body: {} }); msg('Order cancelled. Your held money is released back.', 'okbox'); loadOrders(); }
+    catch (e) { msg(e.message, 'err'); }
+  }));
+  document.querySelectorAll('[data-confirm]').forEach(b => b.addEventListener('click', async () => {
+    try { await api('/api/orders/' + b.dataset.confirm + '/confirm-delivery', { method: 'POST', body: {} }); msg('Delivery confirmed. Thank you.', 'okbox'); loadOrders(); }
+    catch (e) { msg(e.message, 'err'); }
+  }));
+  document.querySelectorAll('[data-counter-accept]').forEach(b => b.addEventListener('click', async () => {
+    try { await api('/api/orders/' + b.dataset.order + '/counter', { method: 'POST', body: { counterId: b.dataset.counterAccept, accept: true } }); msg('Counter offer accepted. Your delivery partner is locked in.', 'okbox'); loadOrders(); }
+    catch (e) { msg(e.message, 'err'); }
+  }));
+  document.querySelectorAll('[data-counter-decline]').forEach(b => b.addEventListener('click', async () => {
+    try { await api('/api/orders/' + b.dataset.order + '/counter', { method: 'POST', body: { counterId: b.dataset.counterDecline, accept: false } }); loadOrders(); }
+    catch (e) { msg(e.message, 'err'); }
+  }));
+  document.querySelectorAll('[data-exp]').forEach(el => {
+    const tick = () => { el.textContent = Math.max(0, Math.ceil((Number(el.dataset.exp) - Date.now()) / 1000)); };
+    tick(); setInterval(tick, 500);
+  });
+}
+
+/* ---------- boot ---------- */
+initLoc();
+refreshMe().then(loadHome);

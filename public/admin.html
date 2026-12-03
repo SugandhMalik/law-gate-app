@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khavora Check Centre</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-row">
+    <div>
+      <div class="brand">Khav<span>ora</span> Check Centre</div>
+      <div class="sub">Sam only. Every restaurant goes live from here, after a personal check.</div>
+    </div>
+    <button class="pill-link hidden" id="aLogout">Log out</button>
+  </div>
+</div>
+
+<div class="wrap-wide">
+  <div id="amsg"></div>
+  <div class="warn-box"><strong>Test mode.</strong> This build runs locally with model money only. No real payment moves anywhere in this phase.</div>
+
+  <div class="card" id="aLoginCard">
+    <h3>Check Centre login</h3>
+    <div class="field"><label>PIN</label><input id="aPin" type="password" maxlength="8" placeholder="Check Centre PIN"></div>
+    <button class="btn" id="aLoginBtn">Log in</button>
+  </div>
+
+  <div id="aMain" class="hidden">
+    <div class="tabs">
+      <button data-atab="dash" class="on">Dashboard</button>
+      <button data-atab="approvals">Approvals</button>
+      <button data-atab="rests">Restaurants</button>
+      <button data-atab="orders">Orders</button>
+      <button data-atab="pool">Discount pool</button>
+      <button data-atab="subs">Subscriptions</button>
+      <button data-atab="riders">Riders and money</button>
+    </div>
+    <div id="aDash"></div>
+    <div id="aApprovals" class="hidden"></div>
+    <div id="aRests" class="hidden"></div>
+    <div id="aOrders" class="hidden"></div>
+    <div id="aPool" class="hidden"></div>
+    <div id="aSubs" class="hidden"></div>
+    <div id="aRiders" class="hidden"></div>
+  </div>
+</div>
+
+<script src="/admin.js"></script>
+</body>
+</html>

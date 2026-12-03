@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khavora Rider, student delivery partners</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-row">
+    <div>
+      <div class="brand">Khav<span>ora</span> Rider</div>
+      <div class="sub">For student delivery partners</div>
+    </div>
+    <button class="pill-link hidden" id="logoutBtn">Log out</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="rmsg"></div>
+
+  <div id="authView">
+    <div class="card">
+      <h3>Sign up as a delivery partner</h3>
+      <p class="note">Any student can sign up. Before every pickup you record a short live verification clip from your camera, so the platform knows the food is with the right person.</p>
+      <div class="field"><label>Full name</label><input id="rgName" type="text" placeholder="Your full name"></div>
+      <div class="field"><label>Mobile number</label><input id="rgMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
+      <div class="field"><label>Student ID</label><input id="rgSid" type="text" placeholder="Your student ID"></div>
+      <div class="field"><label>College</label><input id="rgCollege" type="text" placeholder="Your college name"></div>
+      <div class="field"><label>Enrolment face photo, taken live</label>
+        <video id="rgVideo" class="cam hidden" autoplay playsinline muted></video>
+        <img id="rgPhoto" class="enrol hidden" alt="Your enrolment face photo">
+        <div class="flex mt">
+          <button class="btn btn-ghost btn-small" id="rgCamBtn">Start camera</button>
+          <button class="btn btn-small hidden" id="rgSnapBtn" style="width:auto">Capture photo</button>
+        </div>
+        <p class="note mt">Your face photo is captured at sign up. At pickup time you record a fresh live clip for that order. The two are matched by the Check Centre team in this phase.</p>
+      </div>
+      <button class="btn btn-green" id="rgBtn">Sign up</button>
+    </div>
+    <div class="card">
+      <h3>Already signed up?</h3>
+      <div class="field"><label>Mobile number</label><input id="lgMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
+      <button class="btn" id="lgBtn">Log in</button>
+    </div>
+  </div>
+
+  <div id="mainView" class="hidden">
+    <div class="card">
+      <h3 id="helloLine">Hello</h3>
+      <div class="field"><label>Your area point</label><select id="riderLoc"></select></div>
+      <p class="note">Open requests are food requests from shops within 3 km of your point. You pay the shop from your own pocket, and after the customer confirms delivery with the code, you get the order amount plus the delivery charge.</p>
+    </div>
+    <div class="tabs">
+      <button id="tabReq" class="on">Open requests</button>
+      <button id="tabMine">My deliveries</button>
+      <button id="tabEarn">My earnings</button>
+    </div>
+    <div id="reqView"></div>
+    <div id="mineView" class="hidden"></div>
+    <div id="earnView" class="hidden"></div>
+  </div>
+</div>
+
+<script src="/rider.js"></script>
+</body>
+</html>

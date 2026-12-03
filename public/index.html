@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khavora, food delivery near you</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-row">
+    <div>
+      <div class="brand">Khav<span>ora</span></div>
+      <div class="sub" id="locLine">Set your location to see restaurants near you</div>
+    </div>
+    <div class="flex">
+      <button class="pill-link" id="ordersBtn">My Orders</button>
+      <button class="pill-link" id="loginBtn">Log in</button>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="msg"></div>
+
+  <!-- Location -->
+  <div class="card" id="locCard">
+    <h3>Your location</h3>
+    <p class="note">We only show restaurants within 3 km of you, so food reaches you fast.</p>
+    <div class="field">
+      <label>Choose a point</label>
+      <select id="locSelect"></select>
+    </div>
+    <button class="btn btn-ghost btn-small" id="geoBtn">Use my location</button>
+  </div>
+
+  <!-- Login -->
+  <div class="card hidden" id="loginCard">
+    <h3>Log in with your mobile number</h3>
+    <div class="field"><label>Your name</label><input id="liName" type="text" placeholder="Your full name"></div>
+    <div class="field"><label>Mobile number</label><input id="liMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
+    <button class="btn" id="liSend">Send code</button>
+    <div id="otpBox" class="hidden">
+      <div class="field"><label>Enter the code</label><input id="liOtp" type="tel" maxlength="4" placeholder="4 digit code"></div>
+      <p class="note" id="otpNote"></p>
+      <button class="btn btn-green" id="liVerify">Verify and log in</button>
+    </div>
+  </div>
+
+  <!-- Home -->
+  <div id="homeView">
+    <div class="card">
+      <div class="field"><label>Search dishes or restaurants</label><input id="searchBox" type="text" placeholder="Try dosa, rolls, paneer"></div>
+      <div class="toolbar" id="cuisineChips"></div>
+      <div class="flex" style="flex-wrap:wrap">
+        <button class="chip" id="vegChip">Pure veg only</button>
+        <select id="sortSel" style="padding:8px;border:1.5px solid var(--border);border-radius:999px">
+          <option value="default">Sort: Recommended</option>
+          <option value="rating">Sort: Rating, high to low</option>
+          <option value="costLow">Sort: Cost, low to high</option>
+          <option value="costHigh">Sort: Cost, high to low</option>
+          <option value="time">Sort: Delivery time, fast first</option>
+        </select>
+      </div>
+      <p class="note mt">New restaurants show a New tag. A rating appears once a restaurant has 50 ratings, and after that the higher rating comes first.</p>
+    </div>
+    <div id="restList"></div>
+    <p class="note center mt">Own a restaurant? <a href="/join">Join Khavora</a>. Joining and listing are free.</p>
+  </div>
+
+  <!-- Restaurant -->
+  <div id="restView" class="hidden"></div>
+
+  <!-- Cart and checkout -->
+  <div id="cartView" class="hidden"></div>
+
+  <!-- Orders -->
+  <div id="ordersView" class="hidden"></div>
+</div>
+
+<div class="cartbar" id="cartBar">
+  <div class="inner">
+    <div><strong id="cartBarText"></strong><div class="small" style="color:#BFD2EA">Prices include GST</div></div>
+    <button id="cartBarBtn">View cart</button>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
