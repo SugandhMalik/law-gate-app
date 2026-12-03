@@ -81,7 +81,7 @@ function seedState() {
   const restaurants = [
     {
       id: 'rest-desi', name: 'Desi And Delicious', tagline: '100 percent pure veg, multi cuisine',
-      area: 'Law Gate, Near LPU, Phagwara', lat: 31.2553, lng: 75.7039,
+      area: 'Campus Food Street', lat: 31.2553, lng: 75.7039,
       cuisines: ['South Indian', 'North Indian', 'Thali'], pureVeg: true,
       costForTwo: 300, baseMinutes: 25, status: 'pending',
       ownerName: 'Shinu', ownerPhone: '7508141971', fssai: 'Licence copy held by Sam',
@@ -91,7 +91,7 @@ function seedState() {
     },
     {
       id: 'rest-sharma', name: 'Sharma Vaishno Dhaba', tagline: 'Ghar jaisa khana, din bhar',
-      area: 'Near LPU Main Gate, Phagwara', lat: 31.2492, lng: 75.6988,
+      area: 'Near Campus Main Gate', lat: 31.2492, lng: 75.6988,
       cuisines: ['North Indian', 'Chinese'], pureVeg: true,
       costForTwo: 400, baseMinutes: 30, status: 'live',
       ownerName: 'Demo owner', ownerPhone: '9812345670', fssai: 'Licence copy held by Sam',
@@ -108,7 +108,7 @@ function seedState() {
     },
     {
       id: 'rest-campus-rolls', name: 'Campus Rolls And More', tagline: 'Rolls, momos and quick bites',
-      area: 'Law Gate Market, Phagwara', lat: 31.2612, lng: 75.7112,
+      area: 'Campus Market', lat: 31.2612, lng: 75.7112,
       cuisines: ['Fast Food', 'Rolls', 'Momos'], pureVeg: false,
       costForTwo: 250, baseMinutes: 18, status: 'live',
       ownerName: 'Demo owner', ownerPhone: '9812345671', fssai: 'Licence copy held by Sam',
@@ -347,7 +347,7 @@ function placeOrder(req, res, body, customer) {
   if (type === 'rider') {
     const charge = parseInt(body.riderCharge, 10);
     if (!charge || charge < 10 || charge > 300) return sendJson(res, 400, { error: 'Please set a delivery charge between Rs 10 and Rs 300.' });
-    deliveryCustomer = charge; deliveryRestaurant = 0; deliveryTotal = charge;
+    deliveryTotal = charge; deliveryCustomer = Math.ceil(charge / 2); deliveryRestaurant = charge - deliveryCustomer;
     paymentMethod = 'online';
   } else {
     deliveryCustomer = CUSTOMER_DELIVERY_HALF; deliveryRestaurant = DELIVERY_TOTAL - CUSTOMER_DELIVERY_HALF; deliveryTotal = DELIVERY_TOTAL;
@@ -406,9 +406,12 @@ function customerCounterAnswer(req, res, order, body) {
     const rider = findRider(c.riderId);
     order.riderId = c.riderId;
     order.riderName = rider ? rider.name : c.riderName;
-    const extra = c.charge - order.deliveryCustomer;
-    order.deliveryCustomer = c.charge;
-    order.deliveryTotal = c.charge;
+    const newTotal = c.charge;
+    const newCustomer = Math.ceil(newTotal / 2);
+    const extra = newCustomer - order.deliveryCustomer;
+    order.deliveryCustomer = newCustomer;
+    order.deliveryRestaurant = newTotal - newCustomer;
+    order.deliveryTotal = newTotal;
     order.grandTotal += extra;
     c.state = 'accepted';
     for (const other of order.counters) if (other.id !== c.id && other.state === 'pending') other.state = 'closed';
@@ -458,10 +461,10 @@ function requestCardForRider(o, rider, lat, lng) {
   return {
     id: o.id, num: o.num, shopName: o.restaurantName, shopArea: o.restaurantArea,
     dropArea: o.address.area || o.address.text, itemsCount: o.items.reduce((s, i) => s + i.qty, 0),
-    orderValue: o.foodTotal, deliveryCharge: o.deliveryCustomer,
+    orderValue: o.foodTotal, deliveryCharge: o.deliveryTotal,
     distanceToShopKm: Math.round(shopDist * 10) / 10,
     tripKm: Math.round(tripDist * 10) / 10,
-    acceptWindowSeconds: 50,
+    acceptWindowSeconds: 60,
     myCounter: myCounter ? { id: myCounter.id, charge: myCounter.charge, expiresAt: myCounter.expiresAt } : null,
     createdAt: o.createdAt
   };
@@ -481,7 +484,7 @@ function riderOrderView(o, rider) {
     id: o.id, num: o.num, shopName: o.restaurantName, shopArea: o.restaurantArea,
     dropArea: o.address.area || '', dropText: o.address.text,
     customerName: o.customerName, items: o.items, orderValue: o.foodTotal,
-    deliveryCharge: o.deliveryCustomer, stage: o.stage,
+    deliveryCharge: o.deliveryTotal, stage: o.stage,
     hasClip: !!o.clip, amountPaidByRider: o.amountPaidByRider,
     paymentState: o.paymentState, createdAt: o.createdAt
   };
@@ -508,7 +511,7 @@ function riderCounter(req, res, order, rider, body) {
   if (existing) return sendJson(res, 400, { error: 'Your earlier counter offer is still waiting for the customer.' });
   const c = {
     id: newId('ctr'), riderId: rider.id, riderName: rider.name,
-    charge: order.deliveryCustomer + extra, extra,
+    charge: order.deliveryTotal + extra, extra,
     createdAt: nowMs(), expiresAt: nowMs() + 30000, state: 'pending'
   };
   order.counters.push(c);
@@ -537,8 +540,8 @@ function riderPickup(req, res, order, rider, body) {
   pushStage(order, 'Picked up');
   state.ledger.push({
     id: newId('led'), riderId: rider.id, riderName: rider.name, orderId: order.id, orderNum: order.num,
-    amountFronted: paid, deliveryCharge: order.deliveryCustomer,
-    totalPayable: paid + order.deliveryCustomer, state: 'pending', createdAt: nowMs(), settledAt: null
+    amountFronted: paid, deliveryCharge: order.deliveryTotal,
+    totalPayable: paid + order.deliveryTotal, state: 'pending', createdAt: nowMs(), settledAt: null
   });
   saveState();
   return sendJson(res, 200, { ok: true, order: riderOrderView(order, rider) });
