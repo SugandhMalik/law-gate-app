@@ -1,9 +1,9 @@
 'use strict';
 const POINTS = [
-  { label: 'LPU Hostel Block', lat: 31.2536, lng: 75.7021 },
-  { label: 'Law Gate', lat: 31.2558, lng: 75.7046 },
-  { label: 'LPU Main Gate', lat: 31.2589, lng: 75.7089 },
-  { label: 'Phagwara Bus Stand', lat: 31.2243, lng: 75.7708 }
+  { label: 'Hostel Block', lat: 31.2536, lng: 75.7021 },
+  { label: 'Campus Food Street', lat: 31.2558, lng: 75.7046 },
+  { label: 'Campus Main Gate', lat: 31.2589, lng: 75.7089 },
+  { label: 'Bus Stand', lat: 31.2243, lng: 75.7708 }
 ];
 let token = localStorage.getItem('khr_token') || '';
 let rider = JSON.parse(localStorage.getItem('khr_rider') || 'null');
@@ -112,7 +112,7 @@ async function loadRequests(quiet) {
     for (const r of d.requests) if (!seenAt.has(r.id)) seenAt.set(r.id, now);
     const visible = d.requests.filter(r => !passedLocal.has(r.id));
     if (!visible.length) {
-      $('reqView').innerHTML = '<div class="card center"><h3>No open requests right now</h3><p class="note">New food requests near your point will appear here with a 50 second window to accept.</p></div>';
+      $('reqView').innerHTML = '<div class="card center"><h3>No open requests right now</h3><p class="note">New food requests near your point will appear here with a 60 second window to accept.</p></div>';
       return;
     }
     $('reqView').innerHTML = visible.map(r => requestCard(r)).join('');
@@ -132,7 +132,7 @@ function requestCard(r) {
     '<div class="meta">Drop at: <strong>' + esc(r.dropArea) + '</strong> · trip of about ' + r.tripKm + ' km</div>' +
     '<div class="meta">Order value at the shop: <strong>Rs ' + r.orderValue + '</strong>, paid by you at the counter</div>' +
     '<div class="mt"><div class="small" style="font-weight:700">Delivery charge for you</div><div class="big-charge">Rs ' + r.deliveryCharge + '</div></div>' +
-    '<p class="note">Accept within <span class="countdown" data-window="' + r.id + '">50</span> seconds, or this request moves on.</p>' +
+    '<p class="note">Accept within <span class="countdown" data-window="' + r.id + '">60</span> seconds, or this request moves on.</p>' +
     counter +
     '<div class="flex mt"><button class="btn btn-green" data-accept="' + r.id + '" style="flex:1">Accept this request</button>' +
     '<button class="btn btn-ghost" data-pass="' + r.id + '" style="flex:1">Pass</button></div></div>';
@@ -164,7 +164,7 @@ setInterval(() => {
     const id = el.dataset.window;
     const start = seenAt.get(id);
     if (!start) return;
-    const left = 50 - Math.floor((Date.now() - start) / 1000);
+    const left = 60 - Math.floor((Date.now() - start) / 1000);
     el.textContent = Math.max(0, left);
     if (left <= 0 && !passedLocal.has(id)) {
       passedLocal.add(id);

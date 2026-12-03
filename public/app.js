@@ -1,9 +1,9 @@
 'use strict';
 const POINTS = [
-  { label: 'LPU Hostel Block', lat: 31.2536, lng: 75.7021 },
-  { label: 'Law Gate', lat: 31.2558, lng: 75.7046 },
-  { label: 'LPU Main Gate', lat: 31.2589, lng: 75.7089 },
-  { label: 'Phagwara Bus Stand', lat: 31.2243, lng: 75.7708 }
+  { label: 'Hostel Block', lat: 31.2536, lng: 75.7021 },
+  { label: 'Campus Food Street', lat: 31.2558, lng: 75.7046 },
+  { label: 'Campus Main Gate', lat: 31.2589, lng: 75.7089 },
+  { label: 'Bus Stand', lat: 31.2243, lng: 75.7708 }
 ];
 let token = localStorage.getItem('kh_token') || '';
 let me = null;
@@ -216,16 +216,16 @@ function renderCart() {
   html += '<div id="addrForm">' +
     '<div class="field"><label>Full address</label><textarea id="addrText" rows="2" placeholder="Room, block, street, landmark"></textarea></div>' +
     '<div class="field"><label>Area point</label><select id="addrPoint">' + POINTS.map((p, i) => '<option value="' + i + '">' + esc(p.label) + '</option>').join('') + '</select></div>' +
-    '<div class="field"><label>Area name</label><input id="addrArea" type="text" placeholder="Example: Law Gate"></div>' +
+    '<div class="field"><label>Area name</label><input id="addrArea" type="text" placeholder="Example: Hostel Block"></div>' +
     '<label class="small"><input type="checkbox" id="addrSave" checked> Save this address</label></div>';
   html += '</div><div class="card"><h3>How should this reach you?</h3>' +
     '<div class="field"><label><input type="radio" name="dtype" value="own" checked> Restaurant delivery. Delivery Rs 50, you pay Rs 25 and the restaurant pays Rs 25.</label></div>' +
-    '<div class="field"><label><input type="radio" name="dtype" value="rider"> Student delivery partner. You set the delivery charge. Your request goes to student delivery partners near the restaurant, and the first one who accepts takes it.</label></div>' +
+    '<div class="field"><label><input type="radio" name="dtype" value="rider"> Student delivery partner. You set the delivery charge. The charge is split between you and the restaurant, and the delivery partner gets the full amount. Your request goes to student delivery partners near the restaurant, and the first one who accepts takes it.</label></div>' +
     '<div id="riderBox" class="hidden">' +
     '<div class="field"><label>Your delivery charge, in rupees</label><input id="riderCharge" type="number" min="10" max="300" value="' + (r.suggestedRiderCharge || 40) + '"></div>' +
     '<p class="note">For this trip, a delivery charge of about Rs ' + (r.suggestedRiderCharge || 40) + ' is common. This is guidance only. The charge is fully your decision, and a higher charge is more likely to be accepted quickly.</p>' +
     '<div class="rule-box"><strong>Please read this before you pay.</strong> You can cancel this request and get your money back only until a delivery partner accepts it. The moment a delivery partner accepts, no money comes back if you cancel. If a delivery partner accepts and later drops the request himself, your request goes back to the open list and the cancel option returns.</div>' +
-    '<p class="note">The delivery partner pays the restaurant from his own pocket and gets the order amount plus your delivery charge after you confirm delivery with your code.</p></div>' +
+    '<p class="note">The delivery partner pays the restaurant from his own pocket and gets the order amount plus the full delivery charge after you confirm delivery with your code.</p></div>' +
     '<div id="ownBox"><p class="note">Payment for restaurant delivery can be online now, or cash when the food reaches you.</p></div>' +
     '</div>';
   html += '<div class="card"><h3>Bill</h3><div id="billBox"></div>' +
@@ -266,8 +266,11 @@ function renderBill() {
   let total;
   if (t === 'rider') {
     const ch = Math.max(0, parseInt($('riderCharge').value, 10) || 0);
-    rows += '<div class="bill-row"><span>Delivery charge set by you</span><span>Rs ' + ch + '</span></div>';
-    total = food + ch;
+    const custHalf = Math.ceil(ch / 2);
+    const restHalf = ch - custHalf;
+    rows += '<div class="bill-row"><span>Delivery, your share of Rs ' + ch + '</span><span>Rs ' + custHalf + '</span></div>';
+    rows += '<p class="note mt">Delivery Rs ' + ch + ': you pay Rs ' + custHalf + ', the restaurant pays Rs ' + restHalf + ', the rider gets Rs ' + ch + '.</p>';
+    total = food + custHalf;
   } else {
     rows += '<div class="bill-row"><span>Delivery, your half of Rs 50</span><span>Rs 25</span></div>';
     total = food + 25;
@@ -343,6 +346,7 @@ function orderHtml(o) {
     '<div class="meta">' + esc(o.restaurantName) + ' · ' + new Date(o.createdAt).toLocaleString() + '</div>' +
     o.items.map(i => '<div class="bill-row"><span>' + esc(i.name) + ' × ' + i.qty + '</span><span>Rs ' + i.lineTotal + '</span></div>').join('') +
     '<div class="bill-row"><span>Delivery</span><span>Rs ' + o.deliveryCustomer + '</span></div>' +
+    (o.type === 'rider' ? '<p class="note">Delivery Rs ' + o.deliveryTotal + ': you pay Rs ' + o.deliveryCustomer + ', the restaurant pays Rs ' + o.deliveryRestaurant + ', the rider gets Rs ' + o.deliveryTotal + '.</p>' : '') +
     (o.discount ? '<div class="bill-row"><span>First order offer</span><span>Rs 30 off</span></div>' : '') +
     '<div class="bill-row total"><span>Paid total</span><span>Rs ' + o.grandTotal + '</span></div>' +
     '<p class="note">Payment: ' + (o.paymentMethod === 'online' ? 'Paid online' : 'Cash on delivery') + '. State: ' + esc(o.paymentState) + '.</p>' +
@@ -352,7 +356,7 @@ function orderHtml(o) {
     if (o.stage === 'Looking for a rider') {
       html += '<p class="note">Your request is open to student delivery partners near the restaurant. The first one who accepts takes it.</p>';
       for (const c of o.counters) {
-        html += '<div class="warn-box"><strong>Counter offer.</strong> ' + esc(c.riderName) + ' asks for a delivery charge of Rs ' + c.charge + ' instead of Rs ' + o.deliveryCustomer + '. This offer closes in <span class="countdown" data-exp="' + c.expiresAt + '"></span> seconds. If you accept, only this delivery partner gets your order, at Rs ' + c.charge + '.' +
+        html += '<div class="warn-box"><strong>Counter offer.</strong> ' + esc(c.riderName) + ' asks for a delivery charge of Rs ' + c.charge + ' instead of Rs ' + o.deliveryTotal + '. The charge is split between you and the restaurant, and the delivery partner gets the full Rs ' + c.charge + '. This offer closes in <span class="countdown" data-exp="' + c.expiresAt + '"></span> seconds. If you accept, only this delivery partner gets your order, at Rs ' + c.charge + '.' +
           '<div class="flex mt"><button class="btn btn-green btn-small" data-counter-accept="' + c.id + '" data-order="' + o.id + '">Accept at Rs ' + c.charge + '</button>' +
           '<button class="btn btn-ghost btn-small" data-counter-decline="' + c.id + '" data-order="' + o.id + '">Decline</button></div></div>';
       }
