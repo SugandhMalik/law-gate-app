@@ -41,32 +41,108 @@ function toLatLng(x, y) {
   };
 }
 
+/* Real GPS coordinates back into route space (the inverse mapping of
+   fromLatLng below, used for map pin drops which arrive as lat and lng). */
+function fromLatLng(lat, lng) {
+  return {
+    x: (lng - GEO.lngLeft) / (GEO.lngRight - GEO.lngLeft) * GEO.xMax,
+    y: (GEO.latTop - lat) / (GEO.latTop - GEO.latBottom) * GEO.yMax,
+  };
+}
+
+/* Real world distance in metres between two GPS positions. */
+function haversineM(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/* Where a delivery starts, in route space: the shop for a shop order,
+   the Campus Main Gate for a main gate pickup. */
+function pickupXY(order) {
+  if (order.kind === 'gate') return pointByName('Campus Main Gate');
+  return shopById(order.shopId);
+}
+
+/* Where a delivery ends, in route space. Map pin drops carry their own
+   coordinates; every other drop resolves through the places list. */
+function dropXY(order) {
+  if (typeof order.dropLat === 'number' && typeof order.dropLng === 'number') {
+    return fromLatLng(order.dropLat, order.dropLng);
+  }
+  return pointByName(order.dropPoint);
+}
+
+function dropLatLngOf(order) {
+  if (typeof order.dropLat === 'number' && typeof order.dropLng === 'number') {
+    return { lat: order.dropLat, lng: order.dropLng };
+  }
+  const p = pointByName(order.dropPoint);
+  return p ? toLatLng(p.x, p.y) : { lat: 0, lng: 0 };
+}
+
 function routeProgress(order, lat, lng) {
-  const shop = shopById(order.shopId);
-  const point = pointByName(order.dropPoint);
-  if (!shop || !point) return { progress: 0, remainingKm: 0 };
-  const x = (lng - GEO.lngLeft) / (GEO.lngRight - GEO.lngLeft) * GEO.xMax;
-  const y = (GEO.latTop - lat) / (GEO.latTop - GEO.latBottom) * GEO.yMax;
-  const dx = point.x - shop.x;
-  const dy = point.y - shop.y;
+  const from = pickupXY(order);
+  const to = dropXY(order);
+  if (!from || !to) return { progress: 0, remainingKm: 0 };
+  const pos = fromLatLng(lat, lng);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const len2 = dx * dx + dy * dy;
   let t = 1;
-  if (len2 > 0) t = ((x - shop.x) * dx + (y - shop.y) * dy) / len2;
+  if (len2 > 0) t = ((pos.x - from.x) * dx + (pos.y - from.y) * dy) / len2;
   t = Math.min(1, Math.max(0, t));
   return {
     progress: Math.round(t * 100) / 100,
-    remainingKm: Math.round((1 - t) * distanceKm(shop, point) * 100) / 100,
+    remainingKm: Math.round((1 - t) * distanceKm(from, to) * 100) / 100,
   };
 }
 
 /* ---------------- Seed data ---------------- */
 
 const POINTS = [
-  { name: 'Hostel Block', x: 0.0, y: 0.0 },
-  { name: 'Campus Food Street', x: 0.6, y: 0.4 },
-  { name: 'Campus Main Gate', x: 1.4, y: 0.2 },
-  { name: 'Bus Stand', x: 2.2, y: 0.9 },
+  { name: 'Hostel Block', type: 'point', x: 0.0, y: 0.0 },
+  { name: 'Campus Food Street', type: 'point', x: 0.6, y: 0.4 },
+  { name: 'Campus Main Gate', type: 'point', x: 1.4, y: 0.2 },
+  { name: 'Bus Stand', type: 'point', x: 2.2, y: 0.9 },
 ];
+
+/* The deliver to places from Sam's design: hostels inside the campus in
+   two columns (BH boys hostels, GH girls hostels), clustered around the
+   Hostel Block, and the PG list just outside the Campus Main Gate.
+   The PG names are placeholders until the real PGs are onboarded. */
+const HOSTELS = [];
+['BH', 'GH'].forEach((prefix, g) => {
+  for (let i = 1; i <= 8; i++) {
+    const n = i - 1;
+    HOSTELS.push({
+      name: prefix + '0' + i,
+      type: 'hostel',
+      x: Math.round(((g === 0 ? -0.07 : 0.09) + (n % 4) * 0.04) * 1000) / 1000,
+      y: Math.round(((g === 0 ? -0.04 : 0.03) + Math.floor(n / 4) * 0.05) * 1000) / 1000,
+    });
+  }
+});
+
+const PGS = [
+  { name: 'Sharma PG', type: 'pg', x: 1.52, y: 0.08 },
+  { name: 'Guru Nanak PG', type: 'pg', x: 1.60, y: 0.16 },
+  { name: 'City View PG', type: 'pg', x: 1.68, y: 0.10 },
+  { name: 'Green Valley PG', type: 'pg', x: 1.58, y: 0.30 },
+  { name: 'Sunrise PG', type: 'pg', x: 1.74, y: 0.24 },
+  { name: 'Royal Stay PG', type: 'pg', x: 1.82, y: 0.14 },
+  { name: 'Campus Edge PG', type: 'pg', x: 1.50, y: 0.26 },
+  { name: 'Star PG', type: 'pg', x: 1.90, y: 0.32 },
+  { name: 'Aman PG', type: 'pg', x: 1.98, y: 0.20 },
+  { name: 'Highway PG', type: 'pg', x: 2.08, y: 0.38 },
+];
+
+/* Every named place a delivery can start from or end at. */
+const PLACES = POINTS.concat(HOSTELS, PGS);
 
 const SHOPS = [
   {
@@ -126,7 +202,7 @@ const SHOPS = [
 ];
 
 function shopById(id) { return SHOPS.find((s) => s.id === id); }
-function pointByName(name) { return POINTS.find((p) => p.name === name); }
+function pointByName(name) { return PLACES.find((p) => p.name === name); }
 
 function distanceKm(shop, point) {
   const dx = shop.x - point.x;
@@ -149,16 +225,31 @@ function suggestedCharge(shop, pointName, state) {
 
 /* ---------------- State ---------------- */
 
+/* Check Centre settings. The main gate pickup hours, the drop deadline
+   and the late deduction all live here so Sam can change them any time
+   from the admin. Defaults: gate pickup 7:00 AM to 10:00 PM, drop limit
+   20 minutes from pickup, Rs 2 per late minute. */
+function defaultSettings() {
+  return {
+    gateOpen: '07:00',
+    gateClose: '22:00',
+    dropLimitMinutes: parseInt(process.env.JUSTEAT_DROP_LIMIT_MINUTES || '20', 10),
+    latePerMinute: parseInt(process.env.JUSTEAT_LATE_RUPEES_PER_MINUTE || '2', 10),
+  };
+}
+
 function freshState() {
   return {
-    seq: { user: 0, rider: 0, order: 0, settlement: 0 },
+    seq: { user: 0, rider: 0, order: 0, settlement: 0, notif: 0 },
     users: [],
     riders: [],
     codes: {},      // mobile -> { code, expiresAt, role }
     sessions: {},   // token -> { kind, id }
     orders: [],
     settlements: [],
+    notifications: [], // broadcast events: { id, seq, type, text, orderId, createdAt }
     routeStats: {}, // shopId|point -> { charges: [] }
+    settings: defaultSettings(),
   };
 }
 
@@ -169,6 +260,66 @@ try {
     if (loaded && loaded.seq) state = loaded;
   }
 } catch (e) { state = freshState(); }
+if (!state.settings) state.settings = defaultSettings();
+if (!state.notifications) state.notifications = [];
+/* Partner fields on customer accounts (the integrated model). */
+for (const u of state.users) {
+  if (!u.verification) u.verification = { status: 'none', documents: null, clip: null, submittedAt: null, decidedAt: null };
+  if (u.riderMode === undefined) u.riderMode = false;
+  if (u.locationAllowed === undefined) u.locationAllowed = false;
+  if (!Array.isArray(u.pushSubscriptions)) u.pushSubscriptions = [];
+}
+for (const r of state.riders) {
+  if (!Array.isArray(r.pushSubscriptions)) r.pushSubscriptions = [];
+}
+if (!state.seq.notif) state.seq.notif = 0;
+
+/* Broadcast notifications. Every new food order and every new main
+   gate pickup is recorded once, here, and every logged in user,
+   customer or rider, sees it in their notifications with an unread
+   badge until they open the view. The text stays plain and carries
+   no dash character. Only the latest 100 events are kept. */
+function pushNotification(type, text, orderId) {
+  state.seq.notif += 1;
+  state.notifications.push({ id: 'n' + state.seq.notif, seq: state.seq.notif, type, text, orderId, createdAt: Date.now() });
+  if (state.notifications.length > 100) state.notifications.splice(0, state.notifications.length - 100);
+}
+
+/* '07:00' becomes '7:00 AM', for plain customer facing lines. */
+function fmtTime12(hhmm) {
+  const parts = String(hhmm || '').split(':');
+  let h = parseInt(parts[0], 10);
+  const m = parts[1] || '00';
+  if (!Number.isFinite(h)) return String(hhmm || '');
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  h = h % 12; if (h === 0) h = 12;
+  return h + ':' + m + ' ' + suffix;
+}
+
+function minutesOfDay(hhmm) {
+  const parts = String(hhmm || '').split(':');
+  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+}
+
+/* Main gate pickup runs only inside the campus allowed hours. */
+function gateIsOpen(now) {
+  const d = now || new Date();
+  const mins = d.getHours() * 60 + d.getMinutes();
+  return mins >= minutesOfDay(state.settings.gateOpen) && mins < minutesOfDay(state.settings.gateClose);
+}
+
+/* The late deduction for an order in flight. It grows by the late rate
+   for every started minute past the drop deadline, stops growing the
+   moment the rider first comes within 500 metres of the drop point,
+   and never takes more than the delivery charge itself. */
+function liveDeduction(order) {
+  if (!order.pickedAt || !order.deadlineAt) return 0;
+  const end = order.withinCircleAt || order.deliveredAt || Date.now();
+  const lateMs = end - order.deadlineAt;
+  if (lateMs <= 0) return 0;
+  const minutes = Math.ceil(lateMs / 60000);
+  return Math.min(order.deliveryCharge, minutes * (order.latePerMinute || 0));
+}
 
 let saveTimer = null;
 function save() {
@@ -230,15 +381,17 @@ function auth(req) {
 
 function publicOrder(order, viewer) {
   const shop = shopById(order.shopId);
-  const drop = pointByName(order.dropPoint);
-  const shopLl = shop ? toLatLng(shop.x, shop.y) : { lat: 0, lng: 0 };
-  const dropLl = drop ? toLatLng(drop.x, drop.y) : { lat: 0, lng: 0 };
+  const fromPlace = pickupXY(order);
+  const shopLl = fromPlace ? toLatLng(fromPlace.x, fromPlace.y) : { lat: 0, lng: 0 };
+  const dropLl = dropLatLngOf(order);
   const out = {
     id: order.id,
     number: order.number,
+    kind: order.kind || 'shop',
+    note: order.note || '',
     shopId: order.shopId,
     shopName: order.shopName,
-    shopArea: shop ? shop.area : '',
+    shopArea: order.kind === 'gate' ? 'Campus Main Gate' : (shop ? shop.area : ''),
     shopLat: shopLl.lat,
     shopLng: shopLl.lng,
     dropLat: dropLl.lat,
@@ -248,18 +401,32 @@ function publicOrder(order, viewer) {
     deliveryCharge: order.deliveryCharge,
     paidAmount: order.paidAmount,
     dropPoint: order.dropPoint,
+    dropType: order.dropType || 'point',
     status: order.status,
     createdAt: order.createdAt,
     roundStartedAt: order.roundStartedAt,
     windowSeconds: WINDOW_SECONDS,
     releaseSeconds: RELEASE_SECONDS,
     customerName: order.customerName,
+    /* Drop deadline, late deduction and the 500 metre circle. The
+       deduction is live while the rider is on the way and final once
+       the order is delivered. */
+    deadlineAt: order.deadlineAt || null,
+    dropLimitMinutes: typeof order.dropLimitMinutes === 'number' ? order.dropLimitMinutes : null,
+    latePerMinute: typeof order.latePerMinute === 'number' ? order.latePerMinute : null,
+    deduction: order.status === 'picked' ? liveDeduction(order) : (order.deduction || 0),
+    withinCircleAt: order.withinCircleAt || null,
+    dropDistanceM: typeof order.dropDistanceM === 'number' ? order.dropDistanceM : null,
+    /* Main gate pickup handover code flow. The code exists only between
+       the customer sending it and the rider collecting the food. */
+    codeAskedAt: order.codeAskedAt || null,
+    handoverCode: order.handoverCode || null,
     counters: order.counters.filter((c) => c.status === 'pending').map((c) => ({
       id: c.id, riderId: c.riderId, riderName: c.riderName, extra: c.extra, amount: c.amount, createdAt: c.createdAt,
     })),
   };
   if (order.riderId) {
-    const rider = state.riders.find((r) => r.id === order.riderId);
+    const rider = state.riders.find((r) => r.id === order.riderId) || state.users.find((u) => u.id === order.riderId);
     out.riderId = order.riderId;
     out.riderName = rider ? rider.name : '';
     out.acceptedAt = order.acceptedAt || null;
@@ -300,9 +467,25 @@ async function api(req, res, url) {
   /* Shops and suggestion are public */
   if (method === 'GET' && url.pathname === '/api/shops') {
     const pointCoords = {};
-    POINTS.forEach((p) => { pointCoords[p.name] = toLatLng(p.x, p.y); });
+    PLACES.forEach((p) => { pointCoords[p.name] = toLatLng(p.x, p.y); });
     const shopsOut = SHOPS.map((s) => Object.assign({}, s, toLatLng(s.x, s.y)));
-    return sendJson(res, 200, { shops: shopsOut, points: POINTS.map((p) => p.name), pointCoords });
+    const placeOut = (p) => ({ name: p.name, type: p.type, lat: toLatLng(p.x, p.y).lat, lng: toLatLng(p.x, p.y).lng });
+    return sendJson(res, 200, {
+      shops: shopsOut,
+      points: POINTS.map((p) => p.name),
+      pointCoords,
+      hostels: HOSTELS.map(placeOut),
+      pgs: PGS.map(placeOut),
+    });
+  }
+  if (method === 'GET' && url.pathname === '/api/gate-status') {
+    return sendJson(res, 200, {
+      open: gateIsOpen(),
+      opensAt: state.settings.gateOpen,
+      closesAt: state.settings.gateClose,
+      opensLabel: fmtTime12(state.settings.gateOpen),
+      closesLabel: fmtTime12(state.settings.gateClose),
+    });
   }
   if (method === 'GET' && url.pathname === '/api/suggest') {
     const shop = shopById(url.searchParams.get('shopId') || '');
@@ -335,20 +518,24 @@ async function api(req, res, url) {
     if (entry.role === 'rider') {
       account = state.riders.find((r) => r.mobile === mobile);
       if (!account) {
-        account = { id: 'r' + (++state.seq.rider), name: entry.name, mobile, locationAllowed: false, verification: { status: 'none', documents: null, clip: null, submittedAt: null, decidedAt: null }, createdAt: Date.now() };
+        account = { id: 'r' + (++state.seq.rider), name: entry.name, mobile, locationAllowed: false, riderMode: true, verification: { status: 'none', documents: null, clip: null, submittedAt: null, decidedAt: null }, notifSeenSeq: state.seq.notif || 0, createdAt: Date.now() };
         state.riders.push(account);
       } else { account.name = entry.name; }
     } else {
       account = state.users.find((u) => u.mobile === mobile);
       if (!account) {
-        account = { id: 'u' + (++state.seq.user), name: entry.name, mobile, createdAt: Date.now() };
+        /* Every user also carries the delivery partner fields. The
+           partner lives inside this same account: verification for
+           the document check, riderMode for his online switch and
+           locationAllowed for live location sharing. */
+        account = { id: 'u' + (++state.seq.user), name: entry.name, mobile, notifSeenSeq: state.seq.notif || 0, verification: { status: 'none', documents: null, clip: null, submittedAt: null, decidedAt: null }, riderMode: false, locationAllowed: false, createdAt: Date.now() };
         state.users.push(account);
       } else { account.name = entry.name; }
     }
     const token = newToken();
     state.sessions[token] = { kind: entry.role, id: account.id };
     save();
-    return sendJson(res, 200, { token, kind: entry.role, account: { id: account.id, name: account.name, mobile: account.mobile, locationAllowed: account.locationAllowed || false, verification: account.verification || undefined } });
+    return sendJson(res, 200, { token, kind: entry.role, account: { id: account.id, name: account.name, mobile: account.mobile, locationAllowed: account.locationAllowed || false, riderMode: account.riderMode !== false, verification: account.verification || undefined } });
   }
 
   if (method === 'POST' && url.pathname === '/api/admin/login') {
@@ -369,6 +556,50 @@ async function api(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
 
+  /* -------- Notifications, shared by customers and riders -------- */
+  if ((session.kind === 'customer' || session.kind === 'rider') &&
+      (url.pathname === '/api/notifications' || url.pathname === '/api/notifications/seen' ||
+       url.pathname === '/api/push-subscription')) {
+    const acct = session.kind === 'customer'
+      ? state.users.find((u) => u.id === session.id)
+      : state.riders.find((r) => r.id === session.id);
+    if (!acct) return sendJson(res, 404, { error: 'Account not found' });
+    if (method === 'GET' && url.pathname === '/api/notifications') {
+      /* An approved delivery partner whose rider mode is off
+         receives no new request notifications. Everyone else,
+         including customers who are not partners, always receives
+         them. */
+      if (acct.riderMode === false && acct.verification && acct.verification.status === 'approved') {
+        return sendJson(res, 200, { notifications: [], unread: 0 });
+      }
+      const seen = acct.notifSeenSeq || 0;
+      const unread = state.notifications.filter((n) => n.seq > seen).length;
+      return sendJson(res, 200, { notifications: state.notifications.slice(-30).reverse(), unread });
+    }
+    if (method === 'POST' && url.pathname === '/api/notifications/seen') {
+      acct.notifSeenSeq = state.seq.notif;
+      save();
+      return sendJson(res, 200, { ok: true, unread: 0 });
+    }
+    /* The browser push subscription, saved on the account when the
+       user grants notification permission in the installed app. It is
+       stored only: background push while the app is fully closed
+       still needs VAPID keys and a send step, which are not built. */
+    if (method === 'POST' && url.pathname === '/api/push-subscription') {
+      const sub = body && body.subscription;
+      if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint) {
+        return sendJson(res, 400, { error: 'A push subscription with an endpoint is needed' });
+      }
+      if (!Array.isArray(acct.pushSubscriptions)) acct.pushSubscriptions = [];
+      if (!acct.pushSubscriptions.some((s) => s.endpoint === sub.endpoint)) {
+        acct.pushSubscriptions.push(sub);
+        if (acct.pushSubscriptions.length > 5) acct.pushSubscriptions.splice(0, acct.pushSubscriptions.length - 5);
+      }
+      save();
+      return sendJson(res, 200, { ok: true, saved: acct.pushSubscriptions.length });
+    }
+  }
+
   /* -------- Customer -------- */
   if (session.kind === 'customer') {
     const me = state.users.find((u) => u.id === session.id);
@@ -376,8 +607,28 @@ async function api(req, res, url) {
     if (method === 'POST' && url.pathname === '/api/orders') {
       const shop = shopById(String(body.shopId || ''));
       if (!shop) return sendJson(res, 400, { error: 'Shop not found' });
-      const dropPoint = String(body.dropPoint || '');
-      if (!pointByName(dropPoint)) return sendJson(res, 400, { error: 'Please choose a delivery point' });
+      let dropPoint = String(body.dropPoint || '');
+      let dropType;
+      let dropLat;
+      let dropLng;
+      if (body.dropType === 'mappin') {
+        /* A point the customer picked on the map. Its coordinates come
+           with the order and are stored on it. */
+        const la = parseFloat(body.dropLat);
+        const ln = parseFloat(body.dropLng);
+        if (!Number.isFinite(la) || !Number.isFinite(ln)) return sendJson(res, 400, { error: 'Please pick a point on the map' });
+        dropType = 'mappin';
+        dropLat = la;
+        dropLng = ln;
+        if (!dropPoint) dropPoint = 'Map pin';
+      } else {
+        const place = pointByName(dropPoint);
+        if (!place) return sendJson(res, 400, { error: 'Please choose a delivery point' });
+        dropType = place.type || 'point';
+        const ll = toLatLng(place.x, place.y);
+        dropLat = ll.lat;
+        dropLng = ll.lng;
+      }
       const wanted = Array.isArray(body.items) ? body.items : [];
       const items = [];
       let foodTotal = 0;
@@ -394,12 +645,17 @@ async function api(req, res, url) {
       const order = {
         id: 'o' + (++state.seq.order),
         number: 'JE' + (1000 + state.seq.order),
+        kind: 'shop',
+        note: '',
         customerId: me.id, customerName: me.name, customerMobile: me.mobile,
         shopId: shop.id, shopName: shop.name,
         items, foodTotal,
         deliveryCharge: charge,
         paidAmount: foodTotal + charge,
         dropPoint,
+        dropType,
+        dropLat,
+        dropLng,
         status: 'broadcast',
         riderId: null,
         passedBy: [],
@@ -409,10 +665,78 @@ async function api(req, res, url) {
         dispute: null,
         fronted: null,
         riderLocation: null,
+        deadlineAt: null,
+        dropLimitMinutes: null,
+        latePerMinute: null,
+        deduction: 0,
+        withinCircleAt: null,
+        dropDistanceM: null,
+        codeAskedAt: null,
+        handoverCode: null,
         createdAt: Date.now(),
         roundStartedAt: Date.now(),
       };
       state.orders.push(order);
+      pushNotification('order', 'New food request near ' + (shop.area || shop.name), order.id);
+      save();
+      return sendJson(res, 200, { order: publicOrder(order, session) });
+    }
+
+    /* Main gate pickup: the customer ordered food on Zomato or Swiggy,
+       their delivery person stops at the Campus Main Gate, and a
+       verified student rider brings it in to the hostel. Only hostel
+       drops, only inside the campus allowed hours. The customer pays
+       only the delivery charge here; the food bill stays between the
+       customer and Zomato or Swiggy. */
+    if (method === 'POST' && url.pathname === '/api/gate-pickups') {
+      const place = pointByName(String(body.dropPoint || ''));
+      if (!place || place.type !== 'hostel') {
+        return sendJson(res, 400, { error: 'Main gate pickup delivers only to a hostel. Please choose your hostel as the delivery point' });
+      }
+      if (!gateIsOpen()) {
+        return sendJson(res, 400, { error: 'Main gate pickup is closed right now. It opens at ' + fmtTime12(state.settings.gateOpen) + ' and closes at ' + fmtTime12(state.settings.gateClose) });
+      }
+      const charge = parseInt(body.deliveryCharge, 10);
+      if (!Number.isFinite(charge) || charge < MIN_CHARGE || charge > MAX_CHARGE) {
+        return sendJson(res, 400, { error: 'Please set a delivery charge between Rs ' + MIN_CHARGE + ' and Rs ' + MAX_CHARGE });
+      }
+      const ll = toLatLng(place.x, place.y);
+      const order = {
+        id: 'o' + (++state.seq.order),
+        number: 'JE' + (1000 + state.seq.order),
+        kind: 'gate',
+        note: String(body.note || '').trim().slice(0, 140),
+        customerId: me.id, customerName: me.name, customerMobile: me.mobile,
+        shopId: null, shopName: 'Main Gate Pickup',
+        items: [], foodTotal: 0,
+        deliveryCharge: charge,
+        paidAmount: charge,
+        dropPoint: place.name,
+        dropType: 'hostel',
+        dropLat: ll.lat,
+        dropLng: ll.lng,
+        status: 'broadcast',
+        riderId: null,
+        passedBy: [],
+        counters: [],
+        pickupPhoto: null,
+        deliveryPhoto: null,
+        dispute: null,
+        fronted: null,
+        riderLocation: null,
+        deadlineAt: null,
+        dropLimitMinutes: null,
+        latePerMinute: null,
+        deduction: 0,
+        withinCircleAt: null,
+        dropDistanceM: null,
+        codeAskedAt: null,
+        handoverCode: null,
+        createdAt: Date.now(),
+        roundStartedAt: Date.now(),
+      };
+      state.orders.push(order);
+      pushNotification('gate', 'New main gate pickup for ' + order.dropPoint, order.id);
       save();
       return sendJson(res, 200, { order: publicOrder(order, session) });
     }
@@ -429,7 +753,7 @@ async function api(req, res, url) {
       return sendJson(res, 200, { order: publicOrder(order, session) });
     }
 
-    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|accept-counter|not-received)$/);
+    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|accept-counter|not-received|send-code)$/);
     if (method === 'POST' && actionMatch) {
       const order = state.orders.find((o) => o.id === actionMatch[1] && o.customerId === me.id);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -458,7 +782,7 @@ async function api(req, res, url) {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order already has a rider' });
         const counter = order.counters.find((c) => c.id === String(body.counterId || '') && c.status === 'pending');
         if (!counter) return sendJson(res, 400, { error: 'That offer is no longer open' });
-        const rider = state.riders.find((r) => r.id === counter.riderId);
+        const rider = state.riders.find((r) => r.id === counter.riderId) || state.users.find((u) => u.id === counter.riderId);
         if (!rider) return sendJson(res, 400, { error: 'That rider is not available' });
         counter.status = 'accepted';
         lockOrder(order, rider, counter.amount);
@@ -474,15 +798,53 @@ async function api(req, res, url) {
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
+      if (action === 'send-code') {
+        /* The rider is at the main gate and asked for the handover code.
+           The customer sends it now, at pickup time, never earlier. */
+        if (order.kind !== 'gate') return sendJson(res, 400, { error: 'This order has no handover code' });
+        if (order.status !== 'accepted' || !order.codeAskedAt) return sendJson(res, 400, { error: 'Your rider has not asked for a code yet' });
+        const code = String(body.code || '').trim();
+        if (!code || code.length > 12) return sendJson(res, 400, { error: 'Please enter the handover code' });
+        order.handoverCode = code;
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
     }
   }
 
-  /* -------- Rider -------- */
-  if (session.kind === 'rider') {
-    const me = state.riders.find((r) => r.id === session.id);
+  /* -------- Delivery partner --------
+     One app, one login. A partner is a customer whose account also
+     carries the partner fields, so these endpoints answer customer
+     sessions as well as the older rider accounts. */
+  if (session.kind === 'rider' || session.kind === 'customer') {
+    const me = session.kind === 'rider'
+      ? state.riders.find((r) => r.id === session.id)
+      : state.users.find((u) => u.id === session.id);
+    if (!me) return sendJson(res, 404, { error: 'Account not found' });
 
     if (method === 'GET' && url.pathname === '/api/rider/me') {
-      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, verification: me.verification } });
+      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, riderMode: me.riderMode !== false, verification: me.verification } });
+    }
+
+    /* Rider mode, the rider's own online and offline switch. While it
+       is on, new requests are shown to him, he can accept them and he
+       receives the broadcast notifications. While it is off, new
+       requests are hidden from him, he cannot accept them and he
+       receives no notifications. His accepted delivery, if any, is
+       untouched. The state lives on his account, so it persists
+       across sessions. It defaults to on. */
+    if (method === 'POST' && url.pathname === '/api/rider/mode') {
+      const on = body.on === true;
+      /* Only an approved partner can turn rider mode on. */
+      if (on && me.verification.status !== 'approved') {
+        return sendJson(res, 400, { error: 'Only approved delivery partners can turn rider mode on' });
+      }
+      me.riderMode = on;
+      /* Turning back on starts the badge fresh: requests that arrived
+         while he was off do not come back as unread. */
+      if (me.riderMode) me.notifSeenSeq = state.seq.notif;
+      save();
+      return sendJson(res, 200, { riderMode: me.riderMode });
     }
 
     if (method === 'POST' && url.pathname === '/api/rider/location-permission') {
@@ -519,7 +881,15 @@ async function api(req, res, url) {
     }
 
     if (method === 'GET' && url.pathname === '/api/rider/requests') {
-      const open = state.orders.filter((o) => o.status === 'broadcast' && !o.passedBy.includes(me.id));
+      /* A partner whose rider mode is off is shown no new requests,
+         and inside the customer app only an approved partner sees
+         requests at all. A partner never sees his own orders. */
+      if (me.riderMode === false) return sendJson(res, 200, { requests: [] });
+      if (session.kind === 'customer' && me.verification.status !== 'approved') return sendJson(res, 200, { requests: [] });
+      /* Main gate pickups are visible only to partners whose
+         verification is approved. Everyone else never sees them. */
+      const open = state.orders.filter((o) => o.status === 'broadcast' && o.customerId !== me.id && !o.passedBy.includes(me.id) &&
+        (o.kind !== 'gate' || me.verification.status === 'approved'));
       return sendJson(res, 200, { requests: open.slice().reverse().map((o) => publicOrder(o, session)) });
     }
 
@@ -529,7 +899,7 @@ async function api(req, res, url) {
       return sendJson(res, 200, { orders: mine.map((o) => publicOrder(o, session)), settlements });
     }
 
-    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|pickup|location|deliver)$/);
+    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|pickup|location|deliver|ask-code)$/);
     if (method === 'POST' && riderAction) {
       const order = state.orders.find((o) => o.id === riderAction[1]);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -542,7 +912,11 @@ async function api(req, res, url) {
         return sendJson(res, 200, { ok: true });
       }
       if (action === 'counter') {
+        if (me.riderMode === false) return sendJson(res, 400, { error: 'Your rider mode is off. Turn rider mode on to take new requests' });
+        if (session.kind === 'customer' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Only approved delivery partners can take requests' });
+        if (order.customerId === me.id) return sendJson(res, 400, { error: 'You cannot take your own order' });
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order is no longer open' });
+        if (order.kind === 'gate' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Main gate pickups are only for riders whose verification is approved' });
         if (order.passedBy.includes(me.id)) return sendJson(res, 400, { error: 'You passed this order, so you cannot offer on it' });
         const extra = parseInt(body.extra, 10);
         if (extra !== 5 && extra !== 10) return sendJson(res, 400, { error: 'Offers can only be plus Rs 5 or plus Rs 10' });
@@ -556,10 +930,25 @@ async function api(req, res, url) {
         return sendJson(res, 200, { counter });
       }
       if (action === 'accept') {
+        if (me.riderMode === false) return sendJson(res, 400, { error: 'Your rider mode is off. Turn rider mode on to take new requests' });
+        if (session.kind === 'customer' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Only approved delivery partners can take requests' });
+        if (order.customerId === me.id) return sendJson(res, 400, { error: 'You cannot take your own order' });
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order already has a rider' });
+        if (order.kind === 'gate' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Main gate pickups are only for riders whose verification is approved' });
         if (order.passedBy.includes(me.id)) return sendJson(res, 400, { error: 'You passed this order, so you cannot accept it' });
         if (!me.locationAllowed) return sendJson(res, 400, { error: 'Live location must be on to take orders. Please allow live location in the rider app and try again' });
         lockOrder(order, me, order.deliveryCharge);
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'ask-code') {
+        /* The rider is at the main gate and the Zomato or Swiggy person
+           wants a handover code. Asking sends the customer a prompt on
+           his tracking screen. No code exists before this moment. */
+        if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
+        if (order.kind !== 'gate') return sendJson(res, 400, { error: 'This order has no handover code' });
+        if (order.status !== 'accepted') return sendJson(res, 400, { error: 'You can ask for the code once you have accepted the pickup' });
+        if (!order.codeAskedAt) order.codeAskedAt = Date.now();
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
@@ -573,12 +962,31 @@ async function api(req, res, url) {
           return sendJson(res, 400, { error: why });
         }
         if (!me.locationAllowed) return sendJson(res, 400, { error: 'Live location must be on to complete a pickup. Please allow live location in the rider app and try again' });
+        if (order.kind === 'gate' && order.codeAskedAt && !order.handoverCode) {
+          return sendJson(res, 400, { error: 'The customer has not sent the handover code yet. Please wait for the code before collecting the food' });
+        }
         if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo of the picked order to complete the pickup' });
-        const fronted = parseInt(body.fronted, 10);
-        order.fronted = Number.isFinite(fronted) && fronted > 0 ? fronted : order.foodTotal;
+        if (order.kind === 'gate') {
+          /* Nothing is fronted at the gate: the customer already paid
+             Zomato or Swiggy for the food itself. */
+          order.fronted = 0;
+          /* The handover code has done its job. Clear it. */
+          order.handoverCode = null;
+          order.codeAskedAt = null;
+        } else {
+          const fronted = parseInt(body.fronted, 10);
+          order.fronted = Number.isFinite(fronted) && fronted > 0 ? fronted : order.foodTotal;
+        }
         order.pickupPhoto = body.photo;
         order.status = 'picked';
         order.pickedAt = Date.now();
+        /* The drop deadline starts now, with the current Check Centre
+           settings frozen onto this order. */
+        order.dropLimitMinutes = state.settings.dropLimitMinutes;
+        order.latePerMinute = state.settings.latePerMinute;
+        order.deadlineAt = order.pickedAt + state.settings.dropLimitMinutes * 60000;
+        order.withinCircleAt = null;
+        order.deduction = 0;
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
@@ -590,6 +998,14 @@ async function api(req, res, url) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return sendJson(res, 400, { error: 'Location not received' });
         const plot = routeProgress(order, lat, lng);
         order.riderLocation = { lat, lng, progress: plot.progress, remainingKm: plot.remainingKm, updatedAt: Date.now() };
+        /* Real distance to the drop point. The first time it comes
+           within 500 metres after pickup, the late deduction stops
+           growing and the moment is recorded. */
+        const dropLl = dropLatLngOf(order);
+        order.dropDistanceM = Math.round(haversineM(lat, lng, dropLl.lat, dropLl.lng));
+        if (order.status === 'picked' && order.dropDistanceM <= 500 && !order.withinCircleAt) {
+          order.withinCircleAt = Date.now();
+        }
         save();
         return sendJson(res, 200, { ok: true });
       }
@@ -597,6 +1013,23 @@ async function api(req, res, url) {
         if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
         if (order.status !== 'picked') return sendJson(res, 400, { error: 'Please pick up the order before delivering it' });
         if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo at the drop point to complete the delivery' });
+        /* Delivery opens only within 500 metres of the drop point,
+           judged on the rider's last shared live location. */
+        const loc = order.riderLocation;
+        if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') {
+          return sendJson(res, 400, { error: 'Delivery needs your live location. Please keep live location on, let it update once, and try again' });
+        }
+        const dropLl = dropLatLngOf(order);
+        const distM = Math.round(haversineM(loc.lat, loc.lng, dropLl.lat, dropLl.lng));
+        order.dropDistanceM = distM;
+        if (distM > 500) {
+          save();
+          return sendJson(res, 400, { error: 'You are about ' + distM + ' metres from the customer. Delivery opens when you are within 500 metres of the drop point' });
+        }
+        if (!order.withinCircleAt) order.withinCircleAt = loc.updatedAt || Date.now();
+        /* The deduction is final now: it stopped growing when the
+           rider first entered the 500 metre circle. */
+        order.deduction = liveDeduction(order);
         order.deliveryPhoto = body.photo;
         order.status = 'confirming';
         order.deliveredAt = Date.now();
@@ -605,13 +1038,14 @@ async function api(req, res, url) {
           riderId: me.id, riderName: me.name,
           orderId: order.id, orderNumber: order.number,
           fronted: order.fronted, deliveryCharge: order.deliveryCharge,
-          total: order.fronted + order.deliveryCharge,
+          deduction: order.deduction || 0,
+          total: order.fronted + order.deliveryCharge - (order.deduction || 0),
           status: 'confirming', createdAt: order.deliveredAt,
           releaseAt: order.deliveredAt + RELEASE_SECONDS * 1000,
           releasedAt: null, settledAt: null, refundedAt: null, disputeResolution: null,
         };
         state.settlements.push(settlement);
-        const key = order.shopId + '|' + order.dropPoint;
+        const key = (order.kind === 'gate' ? 'gate' : order.shopId) + '|' + order.dropPoint;
         if (!state.routeStats[key]) state.routeStats[key] = { charges: [] };
         state.routeStats[key].charges.push(order.deliveryCharge);
         save();
@@ -627,20 +1061,50 @@ async function api(req, res, url) {
       const payable = state.settlements.filter((s) => s.status === 'payable').reduce((a, s) => a + s.total, 0);
       const settled = state.settlements.filter((s) => s.status === 'settled').reduce((a, s) => a + s.total, 0);
       return sendJson(res, 200, {
-        riders: state.riders.map((r) => ({ id: r.id, name: r.name, mobile: r.mobile, verification: r.verification })),
+        riders: state.riders.map((r) => ({ id: r.id, name: r.name, mobile: r.mobile, verification: r.verification }))
+          .concat(state.users.filter((u) => u.verification && u.verification.status !== 'none')
+            .map((u) => ({ id: u.id, name: u.name, mobile: u.mobile, verification: u.verification }))),
         orders: state.orders.slice().reverse().map((o) => publicOrder(o, session)),
         settlements: state.settlements.slice().reverse(),
         totals: { held, payable, settled },
+        settings: state.settings,
       });
     }
+    if (method === 'POST' && url.pathname === '/api/admin/settings') {
+      const timeOk = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
+      if (body.gateOpen !== undefined) {
+        if (!timeOk(body.gateOpen)) return sendJson(res, 400, { error: 'Gate opening time must look like 07:00' });
+        state.settings.gateOpen = String(body.gateOpen);
+      }
+      if (body.gateClose !== undefined) {
+        if (!timeOk(body.gateClose)) return sendJson(res, 400, { error: 'Gate closing time must look like 22:00' });
+        state.settings.gateClose = String(body.gateClose);
+      }
+      if (body.dropLimitMinutes !== undefined) {
+        const v = parseInt(body.dropLimitMinutes, 10);
+        if (!Number.isFinite(v) || v < 0 || v > 240) return sendJson(res, 400, { error: 'Drop limit must be between 0 and 240 minutes' });
+        state.settings.dropLimitMinutes = v;
+      }
+      if (body.latePerMinute !== undefined) {
+        const v = parseInt(body.latePerMinute, 10);
+        if (!Number.isFinite(v) || v < 0 || v > 100) return sendJson(res, 400, { error: 'Late deduction must be between Rs 0 and Rs 100 per minute' });
+        state.settings.latePerMinute = v;
+      }
+      save();
+      return sendJson(res, 200, { settings: state.settings });
+    }
     if (method === 'POST' && url.pathname === '/api/admin/verify') {
-      const rider = state.riders.find((r) => r.id === String(body.riderId || ''));
+      const rider = state.riders.find((r) => r.id === String(body.riderId || '')) || state.users.find((u) => u.id === String(body.riderId || ''));
       if (!rider) return sendJson(res, 404, { error: 'Rider not found' });
       const decision = body.decision === 'approved' ? 'approved' : body.decision === 'rejected' ? 'rejected' : null;
       if (!decision) return sendJson(res, 400, { error: 'Decision must be approved or rejected' });
       if (rider.verification.status !== 'pending') return sendJson(res, 400, { error: 'This rider has no verification waiting for a check' });
       rider.verification.status = decision;
       rider.verification.decidedAt = Date.now();
+      if (body.reason) rider.verification.reason = String(body.reason).slice(0, 200);
+      /* A newly approved partner starts with rider mode on, so the
+         demo flow works end to end. */
+      if (decision === 'approved') rider.riderMode = true;
       save();
       return sendJson(res, 200, { rider: { id: rider.id, name: rider.name, verification: rider.verification } });
     }
@@ -696,7 +1160,13 @@ const MIME = {
 function serveStatic(req, res, url) {
   let filePath;
   if (url.pathname === '/' || url.pathname === '/index.html') filePath = path.join(PUBLIC_DIR, 'index.html');
-  else if (url.pathname === '/rider') filePath = path.join(PUBLIC_DIR, 'rider.html');
+  else if (url.pathname === '/rider') {
+    /* There is no separate rider side any more. The delivery partner
+       lives inside the customer app, on the Delivery screen, so the
+       old rider entry lands there. */
+    res.writeHead(302, { Location: '/#delivery' });
+    return res.end();
+  }
   else if (url.pathname === '/admin') filePath = path.join(PUBLIC_DIR, 'admin.html');
   else {
     const clean = path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
