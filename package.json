@@ -1,1 +1,1 @@
-{"description":"Khavora food delivery platform, Phase 1 local build. Customer app, student rider app and the Check Centre in one Node server.","engines":{"node":">=18"},"name":"khavora-app","private":true,"scripts":{"start":"node server.js"},"type":"commonjs","version":"0.1.0"}
+{"description":"JustEat campus delivery app. Customers set their own delivery price, student riders deliver.","engines":{"node":">=18"},"main":"server.js","name":"justeat-app","private":true,"scripts":{"start":"node server.js","test":"node tests/conditions_test.js"},"version":"1.0.0"}
