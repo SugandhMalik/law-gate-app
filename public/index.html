@@ -137,6 +137,7 @@
             <span class="rm-knob"></span>
           </button>
           <p class="small" id="partner-status" style="font-weight:600;line-height:1.55;margin-top:12px"></p>
+          <p class="small hidden" id="partner-rating" style="font-weight:700;margin-top:6px"></p>
 
           <div id="partner-join">
             <p class="small" style="font-weight:600;line-height:1.55;margin-top:10px">Earn by delivering food on campus. Send your documents and a short selfie video. The Check Centre checks them, and once you are approved you can switch rider mode on and take requests.</p>
@@ -161,6 +162,8 @@
             <div id="request-list"></div>
             <h3 class="partner-h">Deliveries in hand</h3>
             <div id="my-list"></div>
+            <h3 class="partner-h">My earnings</h3>
+            <div id="earnings-summary"></div>
             <h3 class="partner-h">Money owed to me</h3>
             <div id="settlement-list"></div>
           </div>
@@ -197,10 +200,10 @@
         <div class="charge-input-wrap"><span class="rs">Rs</span><input id="pay-charge" class="charge-input" type="number" inputmode="numeric" min="15" max="300"></div>
         <p class="small muted mt" style="font-weight:600">Suggested Delivery Charge <b id="pay-suggest" style="color:var(--navy-text)"></b> <span id="pay-suggest-note"></span></p>
         <div class="green-note">Minimum Delivery charge is 15rs for this delivery</div>
-        <p class="small" style="font-weight:600">Pay the Delivery price decided to delivery person when the food is delivered</p>
-        <div class="rule-note">Cancellation rule: you can cancel and get a full refund only until a rider accepts your order. Once a rider accepts, the order cannot be cancelled and no refund is given.</div>
+        <p class="small" style="font-weight:600">You pay once a rider accepts your order. Your payment stays safely held by JustEat until the food is delivered.</p>
+        <div class="rule-note">Cancellation rule: you can cancel free until a rider accepts your order. Once a rider accepts, you get 3 minutes to pay. If you do not pay in time, the rider is released and your order looks for another rider.</div>
         <div id="pay-error" class="error-text"></div>
-        <button id="pay-now" class="btn btn-navy mt" type="button">PAY AND FIND A RIDER</button>
+        <button id="pay-now" class="btn btn-navy mt" type="button">PLACE ORDER AND FIND A RIDER</button>
         <button id="pay-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
       </div>
     </div>
@@ -215,13 +218,34 @@
           <div class="bill-row total"><span>Deliver to</span><span id="gate-drop"></span></div>
         </div>
         <input id="gate-note" class="doc-input" type="text" maxlength="140" placeholder="WHAT IS ARRIVING, FOR EXAMPLE 1 PIZZA FROM ZOMATO" style="margin-top:0">
-        <h3 style="font-size:16px;margin:16px 0 8px">Put the Price to pay for delivery</h3>
-        <div class="charge-input-wrap"><span class="rs">Rs</span><input id="gate-charge" class="charge-input" type="number" inputmode="numeric" min="15" max="300" value="30"></div>
-        <div class="green-note">Minimum Delivery charge is 15rs for this delivery</div>
-        <p class="small" style="font-weight:600">The rider gets the full delivery charge. If the delivery person at the gate asks for a handover code, your rider will ask you for it in the app at pickup time.</p>
-        <div class="rule-note">Cancellation rule: you can cancel and get a full refund only until a rider accepts your request. Once a rider accepts, the request cannot be cancelled and no refund is given.</div>
+        <h3 style="font-size:16px;margin:16px 0 8px">What is arriving?</h3>
+        <div class="choice-row" id="gate-type-row">
+          <button type="button" class="choice-btn active" data-gatetype="food">FOOD</button>
+          <button type="button" class="choice-btn" data-gatetype="parcel">PARCEL</button>
+        </div>
+        <h3 style="font-size:16px;margin:16px 0 8px">Expected size</h3>
+        <div class="choice-row" id="gate-size-row">
+          <button type="button" class="choice-btn active" data-gatesize="small">SMALL</button>
+          <button type="button" class="choice-btn" data-gatesize="medium">MEDIUM</button>
+          <button type="button" class="choice-btn" data-gatesize="large">LARGE</button>
+        </div>
+        <p class="small muted" style="font-weight:600;margin-top:6px">Pick the size you expect. For a parcel the rider checks the real size at the gate. If it is bigger than you picked, you pay the difference before he leaves the gate.</p>
+        <label class="fragile-row" for="gate-fragile">
+          <input type="checkbox" id="gate-fragile">
+          <span><b>FRAGILE</b><br><span class="small muted" style="font-weight:600">Needs careful handling. A care fee of Rs 10 is added.</span></span>
+        </label>
+        <h3 style="font-size:16px;margin:16px 0 8px">Delivery charge, set by JustEat</h3>
+        <div class="card" style="margin:0">
+          <div class="bill-row"><span id="gate-size-line">Size</span><span id="gate-size-amt"></span></div>
+          <div class="bill-row"><span id="gate-dist-line">Distance</span><span id="gate-dist-amt"></span></div>
+          <div class="bill-row hidden" id="gate-fragile-rowline"><span>Fragile care</span><span>Rs 10</span></div>
+          <div class="bill-row total"><span>Delivery charge</span><span id="gate-charge-total"></span></div>
+        </div>
+        <p class="small" style="font-weight:600;margin-top:10px">The charge is set from the size and the distance from the main gate to your hostel. The rider gets the full delivery charge. If the delivery person at the gate asks for a handover code, your rider will ask you for it in the app at pickup time.</p>
+        <div class="rule-note">Cancellation rule: you can cancel free until a rider accepts your request. Once a rider accepts, you get 3 minutes to pay. If you do not pay in time, the rider is released and your request looks for another rider.</div>
+        <div class="rule-note hidden" id="gate-parcel-rule">Parcel rule: you pay the expected amount now, before the rider search. If your parcel is bigger than the size you picked, the rider will show you a photo of it at the gate and ask for the difference. If you do not pay the difference, the request is cancelled and you get your money back minus Rs 5. The Rs 5 goes to the rider for coming to the gate.</div>
         <div id="gate-error" class="error-text"></div>
-        <button id="gate-now" class="btn btn-navy mt" type="button">PAY AND FIND A RIDER</button>
+        <button id="gate-now" class="btn btn-navy mt" type="button">RAISE PICKUP AND FIND A RIDER</button>
         <button id="gate-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
       </div>
     </div>
@@ -232,8 +256,9 @@
         <div class="small" style="font-weight:800;letter-spacing:1px">LOOKING FOR A RIDER</div>
         <div class="fare" id="wait-fare">Rs 0</div>
         <div class="round-timer" id="wait-timer">Round ends in 1:00</div>
-        <div class="held-line">Payment held safely until delivery</div>
+        <div class="held-line">You pay once a rider accepts. Payment held safely until delivery</div>
         <div class="small" style="opacity:0.9;font-weight:600;margin-top:4px">Repeats until a rider accepts</div>
+        <div id="wait-decline" class="hidden" style="margin-top:14px;text-align:left"></div>
         <div id="wait-raise-wrap" class="hidden" style="margin-top:16px">
           <p class="small" style="font-weight:700;margin-bottom:8px">No rider yet. A higher price usually gets a rider faster.</p>
           <button id="wait-raise" class="btn btn-white" type="button">INCREASE BY RS 5</button>
@@ -244,10 +269,10 @@
         <div class="card">
           <h3>Your order</h3>
           <div id="wait-items"></div>
-          <div class="bill-row total"><span>You paid</span><span id="wait-paid"></span></div>
+          <div class="bill-row total"><span>Order total</span><span id="wait-paid"></span></div>
         </div>
-        <button id="wait-cancel" class="btn btn-red" type="button">CANCEL AND GET REFUND</button>
-        <p class="small muted center mt" style="font-weight:600">Full refund because no rider has accepted yet.</p>
+        <button id="wait-cancel" class="btn btn-red" type="button">CANCEL THIS ORDER</button>
+        <p class="small muted center mt" style="font-weight:600">No payment has been taken yet, so cancelling costs nothing.</p>
       </div>
     </div>
 
@@ -272,6 +297,51 @@
         <div id="track-location" class="card hidden">
           <h3>Rider location</h3>
           <p class="small" style="font-weight:600" id="track-location-text"></p>
+        </div>
+        <div id="track-pay" class="card hidden">
+          <h3 id="track-pay-title">Your rider is waiting. Please pay now</h3>
+          <p class="small" style="font-weight:600;line-height:1.55" id="track-pay-text">Your rider has accepted and is waiting for your payment before he goes to buy. Please pay the complete amount within 3 minutes. If the time runs out, he is released and your order looks for another rider.</p>
+          <p class="small hidden" id="track-pay-rule" style="font-weight:600;line-height:1.55;margin-top:6px">If your parcel is bigger than the size you picked, the rider will show you a photo of it at the gate and ask for the difference. If you do not pay the difference, the request is cancelled and you get your money back minus Rs 5. The Rs 5 goes to the rider for coming to the gate.</p>
+          <div id="track-pay-lines" style="margin-top:10px"></div>
+          <div class="confirm-count" id="track-pay-left">3:00</div>
+          <p class="small muted" style="font-weight:600" id="track-pay-left-label">Time left to pay</p>
+          <div id="track-pay-sim" class="hidden">
+            <p class="small" style="font-weight:700;margin-top:10px">Payment simulation. Connect Razorpay to take real payments.</p>
+            <button id="track-pay-now" class="btn btn-navy mt" type="button">PAY NOW</button>
+            <button id="track-pay-fail" class="btn btn-ghost mt" type="button">PAYMENT FAILED</button>
+          </div>
+          <div id="track-pay-rz" class="hidden">
+            <button id="track-pay-rz-btn" class="btn btn-navy mt" type="button">PAY NOW</button>
+          </div>
+          <div id="track-pay-error" class="error-text"></div>
+          <button id="track-pay-cancel" class="btn btn-red mt" type="button">CANCEL THIS ORDER</button>
+        </div>
+        <div id="track-askmore" class="card hidden">
+          <h3>Your parcel is bigger than declared</h3>
+          <p class="small" style="font-weight:600;line-height:1.55">Your rider is at the Campus Main Gate and sent this photo as proof. The parcel is bigger than the size you picked, so the delivery charge is higher. Your rider is waiting at the gate for your decision.</p>
+          <img id="track-askmore-img" class="order-photo" alt="Photo of your parcel at the main gate">
+          <div id="track-askmore-lines" style="margin-top:10px"></div>
+          <div id="track-askmore-sim" class="hidden">
+            <p class="small" style="font-weight:700;margin-top:10px">Payment simulation. Connect Razorpay to take real payments.</p>
+            <button id="track-askmore-pay" class="btn btn-navy mt" type="button">PAY THE EXTRA</button>
+            <button id="track-askmore-fail" class="btn btn-ghost mt" type="button">PAYMENT FAILED</button>
+          </div>
+          <div id="track-askmore-rz" class="hidden">
+            <button id="track-askmore-rz-btn" class="btn btn-navy mt" type="button">PAY THE EXTRA</button>
+          </div>
+          <div id="track-askmore-error" class="error-text"></div>
+          <button id="track-askmore-refuse" class="btn btn-red mt" type="button">REFUSE AND CANCEL</button>
+          <p class="small muted" style="font-weight:600;margin-top:6px" id="track-askmore-refuse-note"></p>
+        </div>
+        <div id="track-reached" class="card hidden">
+          <h3>Your rider has reached</h3>
+          <p class="small" style="font-weight:600" id="track-reached-text"></p>
+        </div>
+        <div id="track-rate" class="card hidden">
+          <h3>Rate your rider</h3>
+          <p class="small muted" style="font-weight:600">How was your delivery partner?</p>
+          <div class="star-row" id="track-stars"></div>
+          <p class="small hidden" id="track-rated" style="font-weight:700;color:var(--green);margin-top:6px"></p>
         </div>
         <div id="track-deadline" class="card hidden">
           <h3>Drop deadline</h3>
@@ -313,8 +383,10 @@
           <h3 id="profile-name"></h3>
           <p class="small muted" style="font-weight:600" id="profile-mobile"></p>
         </div>
-        <h3 style="font-size:16px;margin:6px 0 10px">My Orders</h3>
-        <div id="profile-orders"></div>
+        <h3 class="hist-h">ORDERED</h3>
+        <div id="profile-ordered"></div>
+        <h3 class="hist-h">DELIVERED</h3>
+        <div id="profile-delivered"></div>
         <button id="profile-logout" class="btn btn-ghost mt" type="button">LOGOUT</button>
       </div>
     </div>

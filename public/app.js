@@ -624,11 +624,46 @@
     }
   }
   $('gate-card-btn').addEventListener('click', openGate);
+  /* What is arriving, its expected size and the fragile mark. The
+     system sets the charge from these plus the distance, and the
+     preview below always shows the parts. */
+  var gateType = 'food';
+  var gateSize = 'small';
+  function sizeLabel(s) { return s === 'medium' ? 'Medium' : s === 'large' ? 'Large' : 'Small'; }
+  document.querySelectorAll('#gate-type-row .choice-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      gateType = b.getAttribute('data-gatetype');
+      document.querySelectorAll('#gate-type-row .choice-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      $('gate-parcel-rule').classList.toggle('hidden', gateType !== 'parcel');
+      updateGateCharge();
+    });
+  });
+  document.querySelectorAll('#gate-size-row .choice-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      gateSize = b.getAttribute('data-gatesize');
+      document.querySelectorAll('#gate-size-row .choice-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      updateGateCharge();
+    });
+  });
+  $('gate-fragile').addEventListener('change', updateGateCharge);
+  function updateGateCharge() {
+    var place = currentPlace();
+    var fragile = $('gate-fragile').checked ? '1' : '0';
+    api('/api/gate-charge?dropPoint=' + encodeURIComponent(place.label) + '&size=' + gateSize + '&fragile=' + fragile).then(function (d) {
+      $('gate-size-line').textContent = 'Size ' + sizeLabel(gateSize);
+      $('gate-size-amt').textContent = 'Rs ' + d.sizeBase;
+      $('gate-dist-line').textContent = 'Distance, main gate to ' + place.label + ' (' + d.distanceKm + ' km)';
+      $('gate-dist-amt').textContent = 'Rs ' + d.distancePart;
+      $('gate-fragile-rowline').classList.toggle('hidden', !d.fragileFee);
+      $('gate-charge-total').textContent = 'Rs ' + d.charge;
+    }).catch(function () {});
+  }
   function openGate() {
     var place = currentPlace();
     if (place.type !== 'hostel') { toast('Main gate pickup delivers to hostels. Please pick your hostel as the delivery point.'); return; }
     $('gate-drop').textContent = place.label;
     $('gate-error').textContent = '';
+    updateGateCharge();
     showView('gate');
   }
   $('gate-back').addEventListener('click', function () { showView('menu'); });
@@ -637,12 +672,16 @@
     $('gate-error').textContent = '';
     api('/api/gate-pickups', {
       method: 'POST',
-      body: { dropPoint: place.label, deliveryCharge: parseInt($('gate-charge').value, 10), note: $('gate-note').value.trim() },
+      body: { dropPoint: place.label, note: $('gate-note').value.trim(), itemType: gateType, size: gateSize, fragile: $('gate-fragile').checked },
     }).then(function (data) {
       currentOrderId = data.order.id;
       lastOrder = data.order;
       $('gate-note').value = '';
-      openWaiting(data.order);
+      /* A parcel is paid first: the pay screen opens now and the
+         rider search starts only after the payment. Food goes
+         straight to the waiting screen as before. */
+      if (data.order.status === 'awaiting_prepay') openTracking(data.order);
+      else openWaiting(data.order);
     }).catch(function (e) { $('gate-error').textContent = e.message; });
   });
 
@@ -786,6 +825,19 @@
     });
     var cw = $('wait-counters');
     cw.innerHTML = '';
+    /* If a gate rider could not carry a parcel, the request came
+       back to broadcast. The customer sees the reason here. */
+    var declineBox = $('wait-decline');
+    var declines = order.gateDeclines || [];
+    if (order.kind === 'gate' && declines.length) {
+      var last = declines[declines.length - 1];
+      declineBox.classList.remove('hidden');
+      declineBox.innerHTML = '<div class="decline-note"></div>';
+      declineBox.firstChild.textContent = 'A rider reached the main gate but could not carry your ' + (order.itemType === 'parcel' ? 'parcel' : 'food') + ': ' + last.label + '. Your request is looking for another rider. Your payment stays held.';
+    } else {
+      declineBox.classList.add('hidden');
+      declineBox.innerHTML = '';
+    }
     (order.counters || []).forEach(function (c) {
       var card = document.createElement('div');
       card.className = 'card counter-card';
@@ -823,7 +875,7 @@
     if (!currentOrderId) return;
     api('/api/orders/' + currentOrderId + '/cancel', { method: 'POST', body: {} }).then(function (data) {
       stopPolling();
-      toast('Order cancelled. Rs ' + data.refundAmount + ' refunded to you.');
+      toast(data.refundAmount ? 'Order cancelled. Rs ' + data.refundAmount + ' refunded to you.' : 'Order cancelled.');
       enterMain('menu');
     }).catch(function (e) { toast(e.message); });
   });
@@ -838,7 +890,7 @@
   }
   function stepState(order) {
     var s = { placed: true, accepted: false, picked: false, delivered: false };
-    if (['accepted', 'picked', 'confirming', 'delivered', 'disputed', 'refunded'].indexOf(order.status) !== -1) s.accepted = true;
+    if (['awaiting_payment', 'accepted', 'picked', 'confirming', 'delivered', 'disputed', 'refunded'].indexOf(order.status) !== -1) s.accepted = true;
     if (['picked', 'confirming', 'delivered', 'disputed', 'refunded'].indexOf(order.status) !== -1) s.picked = true;
     if (order.status === 'delivered') s.delivered = true;
     return s;
@@ -853,11 +905,13 @@
       order.status === 'disputed' ? 'You reported a delivery problem' :
       order.status === 'refunded' ? 'This order was refunded' :
       order.status === 'picked' ? 'Rider is on the way' :
+      order.status === 'awaiting_prepay' ? 'Pay to start your parcel pickup' :
+      order.status === 'awaiting_payment' ? 'Rider found. Payment pending' :
       order.status === 'accepted' ? 'Rider accepted your order' : 'Looking for a rider';
     $('track-map-status').textContent = order.status === 'delivered' ? 'Delivered' :
       order.status === 'picked' ? 'Delivery accepted, on the way' : 'Delivery accepted';
     $('track-rider-line').textContent = order.riderName ?
-      'Rider: ' + order.riderName + ' · Order ' + order.number + ' · Delivery charge Rs ' + order.deliveryCharge :
+      'Rider: ' + order.riderName + (order.riderRatingAvg ? ' · Rated ' + order.riderRatingAvg + ' by students' : '') + ' · Order ' + order.number + ' · Delivery charge Rs ' + order.deliveryCharge :
       'Order ' + order.number;
     /* Rider marker on the map, plotted along the shop to drop route.
        The position only reaches this page from pickup onwards. */
@@ -873,7 +927,7 @@
     var s = stepState(order);
     var steps = [
       { name: 'Order placed', sub: 'Payment held safely by JustEat', done: s.placed, now: !s.accepted },
-      { name: order.kind === 'gate' ? 'Rider collecting at the main gate' : 'Rider placing the order', sub: order.kind === 'gate' ? (order.riderName ? order.riderName + ' is collecting your food at the Campus Main Gate' : 'Waiting for a rider') : (order.riderName ? order.riderName + ' is buying your food at ' + order.shopName : 'Waiting for a rider'), done: s.picked || s.delivered, now: s.accepted && !s.picked },
+      { name: order.kind === 'gate' ? 'Rider collecting at the main gate' : 'Rider placing the order', sub: order.status === 'awaiting_payment' ? (order.riderName + ' is waiting for your payment before he goes') : order.kind === 'gate' ? (order.riderName ? order.riderName + ' is collecting your food at the Campus Main Gate' : 'Waiting for a rider') : (order.riderName ? order.riderName + ' is buying your food at ' + order.shopName : 'Waiting for a rider'), done: s.picked || s.delivered, now: s.accepted && !s.picked },
       { name: 'Picked', sub: 'The rider has your food and is heading to you', done: s.picked && (s.delivered || order.status === 'confirming' || order.status === 'disputed'), now: s.picked && !s.delivered && order.status === 'picked' },
       { name: 'Delivered', sub: 'Photo shared at delivery. The rider is paid when the safety window ends', done: s.delivered, now: order.status === 'confirming' },
     ];
@@ -933,8 +987,230 @@
     } else {
       confirmCard.classList.add('hidden');
     }
+    /* Payment window card, ask more card, reached card, rating */
+    renderPayCard(order);
+    renderAskMore(order);
+    var reachedCard = $('track-reached');
+    if (order.status === 'picked' && order.reachedAt) {
+      reachedCard.classList.remove('hidden');
+      $('track-reached-text').textContent = 'Your rider has reached ' + order.dropPoint + ' and is completing the delivery.';
+    } else {
+      reachedCard.classList.add('hidden');
+    }
+    renderRateCard(order);
     /* Real map on top of the same data, when it can load */
     initTrackMap(order);
+  }
+
+  /* ---------- Payment: simulation panel or Razorpay ----------
+     One payment helper serves the order payment and the Ask more
+     difference. In simulation mode the panel carries Pay and
+     Payment failed buttons. In Razorpay mode the button opens the
+     Razorpay checkout and the result is verified on the server. */
+  function loadRazorpayScript(cb) {
+    if (window.Razorpay) { cb(); return; }
+    var s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = cb;
+    s.onerror = function () { toast('Razorpay could not load. Please check your connection and try again.'); };
+    document.head.appendChild(s);
+  }
+  function payWithRazorpay(order, purpose, amount, onDone, onError) {
+    api('/api/orders/' + order.id + '/payment-order', { method: 'POST', body: { purpose: purpose } }).then(function (data) {
+      loadRazorpayScript(function () {
+        var rz = new window.Razorpay({
+          key: data.keyId,
+          order_id: data.razorpayOrderId,
+          amount: Math.round(amount * 100),
+          currency: 'INR',
+          name: 'JustEat',
+          description: purpose === 'ask-more' ? 'Extra for a bigger parcel' : 'Campus delivery payment',
+          handler: function (resp) {
+            api('/api/orders/' + order.id + '/payment-verify', {
+              method: 'POST',
+              body: { purpose: purpose, razorpayOrderId: resp.razorpay_order_id, razorpayPaymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature },
+            }).then(function (d) { onDone(d.order); }).catch(function (e) { onError(e.message); });
+          },
+          modal: { ondismiss: function () { onError('Payment window closed. Nothing was charged.'); } },
+        });
+        rz.on('payment.failed', function () { onError('Payment failed. Please try again.'); });
+        rz.open();
+      });
+    }).catch(function (e) { onError(e.message); });
+  }
+  function billLines(rows) {
+    var html = '';
+    rows.forEach(function (r) {
+      html += '<div class="bill-row' + (r[2] ? ' total' : '') + '"><span>' + r[0] + '</span><span>Rs ' + r[1] + '</span></div>';
+    });
+    return html;
+  }
+  function renderPayCard(order) {
+    var card = $('track-pay');
+    var show = order.status === 'awaiting_payment' || order.status === 'awaiting_prepay';
+    card.classList.toggle('hidden', !show);
+    if (!show) return;
+    var prepay = order.status === 'awaiting_prepay';
+    $('track-pay-title').textContent = prepay ? 'Pay for your main gate parcel pickup' : 'Your rider is waiting. Please pay now';
+    $('track-pay-text').textContent = prepay
+      ? 'You pay the expected amount first. The rider search starts only after your payment, and JustEat holds the money safely until delivery.'
+      : 'Your rider has accepted and is waiting for your payment before he goes to buy. Please pay the complete amount within 3 minutes. If the time runs out, he is released and your order looks for another rider.';
+    $('track-pay-rule').classList.toggle('hidden', !(prepay && order.itemType === 'parcel'));
+    var rows = [];
+    if (order.kind === 'gate') {
+      var b = order.chargeBreakdown || {};
+      rows.push(['Size ' + sizeLabel(order.declaredSize || 'small'), b.sizeBase || 0]);
+      rows.push(['Distance', b.distancePart || 0]);
+      if (b.fragileFee) rows.push(['Fragile care', b.fragileFee]);
+      rows.push(['Total to pay', order.paidAmount, true]);
+    } else {
+      rows.push(['Order price', order.foodTotal]);
+      rows.push(['Delivery charge', order.deliveryCharge]);
+      rows.push(['Total to pay', order.paidAmount, true]);
+    }
+    $('track-pay-lines').innerHTML = billLines(rows);
+    $('track-pay-left').classList.toggle('hidden', prepay);
+    $('track-pay-left-label').classList.toggle('hidden', prepay);
+    var sim = order.paymentMode !== 'razorpay';
+    $('track-pay-sim').classList.toggle('hidden', !sim);
+    $('track-pay-rz').classList.toggle('hidden', sim);
+    $('track-pay-now').textContent = 'PAY RS ' + order.paidAmount + ' NOW';
+    $('track-pay-rz-btn').textContent = 'PAY RS ' + order.paidAmount + ' NOW';
+    $('track-pay-error').textContent = '';
+    tickPay();
+  }
+  function tickPay() {
+    if (!lastOrder || lastOrder.status !== 'awaiting_payment' || !lastOrder.payDeadlineAt) return;
+    var el = $('track-pay-left');
+    if (!el) return;
+    var left = Math.max(0, Math.round((lastOrder.payDeadlineAt - Date.now()) / 1000));
+    var mm = Math.floor(left / 60), ss = left % 60;
+    el.textContent = mm + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  $('track-pay-now').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    $('track-pay-error').textContent = '';
+    api('/api/orders/' + currentOrderId + '/pay', { method: 'POST', body: {} }).then(function (data) {
+      lastOrder = data.order;
+      if (data.order.status === 'broadcast') { openWaiting(data.order); toast('Payment done. Your parcel pickup is now looking for a rider.'); }
+      else { renderTracking(data.order); toast('Payment done. Your rider can go and buy now.'); }
+    }).catch(function (e) { $('track-pay-error').textContent = e.message; });
+  });
+  $('track-pay-fail').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    api('/api/orders/' + currentOrderId + '/pay', { method: 'POST', body: { outcome: 'failure' } }).then(function () {}).catch(function (e) {
+      $('track-pay-error').textContent = e.message;
+    });
+  });
+  $('track-pay-rz-btn').addEventListener('click', function () {
+    if (!lastOrder) return;
+    $('track-pay-error').textContent = '';
+    payWithRazorpay(lastOrder, 'order', lastOrder.paidAmount, function (order) {
+      lastOrder = order;
+      if (order.status === 'broadcast') { openWaiting(order); toast('Payment done. Your parcel pickup is now looking for a rider.'); }
+      else { renderTracking(order); toast('Payment done. Your rider can go and buy now.'); }
+    }, function (msg) { $('track-pay-error').textContent = msg; });
+  });
+  $('track-pay-cancel').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    api('/api/orders/' + currentOrderId + '/cancel', { method: 'POST', body: {} }).then(function (data) {
+      stopPolling();
+      toast(data.refundAmount ? 'Order cancelled. Rs ' + data.refundAmount + ' refunded to you.' : 'Order cancelled.');
+      enterMain('menu');
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  /* ---------- Ask more: the bigger parcel difference ---------- */
+  function renderAskMore(order) {
+    var card = $('track-askmore');
+    var am = order.askMore;
+    var show = !!am && am.status === 'pending' && order.status === 'accepted';
+    card.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (am.photo) $('track-askmore-img').src = am.photo;
+    var b = order.chargeBreakdown || {};
+    $('track-askmore-lines').innerHTML = billLines([
+      ['You declared: ' + sizeLabel(order.declaredSize || 'small'), order.deliveryCharge],
+      ['Actual size at the gate: ' + sizeLabel(am.actualSize), am.newCharge],
+      ['Extra to pay', am.extra, true],
+    ]);
+    var sim = order.paymentMode !== 'razorpay';
+    $('track-askmore-sim').classList.toggle('hidden', !sim);
+    $('track-askmore-rz').classList.toggle('hidden', sim);
+    $('track-askmore-pay').textContent = 'PAY RS ' + am.extra + ' EXTRA';
+    $('track-askmore-rz-btn').textContent = 'PAY RS ' + am.extra + ' EXTRA';
+    $('track-askmore-refuse-note').textContent = 'If you refuse, this request is cancelled and you get Rs ' + (order.paidAmount - 5) + ' back. Rs 5 goes to the rider for coming to the gate.';
+    $('track-askmore-error').textContent = '';
+  }
+  $('track-askmore-pay').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    $('track-askmore-error').textContent = '';
+    api('/api/orders/' + currentOrderId + '/ask-more-pay', { method: 'POST', body: {} }).then(function (data) {
+      lastOrder = data.order;
+      renderTracking(data.order);
+      toast('Extra paid. Your rider can now collect the parcel.');
+    }).catch(function (e) { $('track-askmore-error').textContent = e.message; });
+  });
+  $('track-askmore-fail').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    api('/api/orders/' + currentOrderId + '/ask-more-pay', { method: 'POST', body: { outcome: 'failure' } }).then(function () {}).catch(function (e) {
+      $('track-askmore-error').textContent = e.message;
+    });
+  });
+  $('track-askmore-rz-btn').addEventListener('click', function () {
+    if (!lastOrder || !lastOrder.askMore) return;
+    $('track-askmore-error').textContent = '';
+    payWithRazorpay(lastOrder, 'ask-more', lastOrder.askMore.extra, function (order) {
+      lastOrder = order;
+      renderTracking(order);
+      toast('Extra paid. Your rider can now collect the parcel.');
+    }, function (msg) { $('track-askmore-error').textContent = msg; });
+  });
+  $('track-askmore-refuse').addEventListener('click', function () {
+    if (!currentOrderId) return;
+    api('/api/orders/' + currentOrderId + '/ask-more-refuse', { method: 'POST', body: {} }).then(function (data) {
+      stopPolling();
+      toast('Request cancelled. Rs ' + data.refundAmount + ' refunded to you. Rs 5 went to the rider for coming to the gate.');
+      enterMain('menu');
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  /* ---------- Rider rating ---------- */
+  function renderRateCard(order) {
+    var card = $('track-rate');
+    var show = !!order.riderId && (order.status === 'confirming' || order.status === 'delivered');
+    card.classList.toggle('hidden', !show);
+    if (!show) return;
+    var wrap = $('track-stars');
+    var rated = $('track-rated');
+    wrap.innerHTML = '';
+    if (typeof order.riderRating === 'number') {
+      rated.classList.remove('hidden');
+      rated.textContent = 'You rated your rider ' + order.riderRating + ' of 5. Thank you.';
+      wrap.classList.add('hidden');
+      return;
+    }
+    rated.classList.add('hidden');
+    wrap.classList.remove('hidden');
+    for (var n = 1; n <= 5; n++) {
+      (function (stars) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'star-btn';
+        b.textContent = '★';
+        b.addEventListener('mouseenter', function () {
+          wrap.querySelectorAll('.star-btn').forEach(function (x, i) { x.classList.toggle('on', i < stars); });
+        });
+        b.addEventListener('click', function () {
+          api('/api/orders/' + order.id + '/rate', { method: 'POST', body: { stars: stars } }).then(function (data) {
+            lastOrder = data.order;
+            renderTracking(data.order);
+            toast('Thank you for rating your rider.');
+          }).catch(function (e) { toast(e.message); });
+        });
+        wrap.appendChild(b);
+      })(n);
+    }
   }
   /* ---------- Tracking map (Leaflet, CARTO dark) ----------
      Shop, drop point and the rider on a real map. The rider marker
@@ -1054,14 +1330,16 @@
 
   function startPolling() {
     stopPolling();
-    tickTimer = setInterval(function () { tickWaiting(); tickConfirm(); tickDeadline(); }, 500);
+    tickTimer = setInterval(function () { tickWaiting(); tickConfirm(); tickDeadline(); tickPay(); }, 500);
     pollTimer = setInterval(function () {
       if (!currentOrderId) return;
       api('/api/orders/' + currentOrderId).then(function (data) {
         var order = data.order;
         var wasStatus = lastOrder ? lastOrder.status : '';
         lastOrder = order;
-        if (order.status === 'broadcast') { renderWaiting(order); }
+        if (order.status === 'broadcast') {
+          if (wasStatus === 'awaiting_prepay') openWaiting(order); else renderWaiting(order);
+        }
         else if (order.status === 'cancelled') { stopPolling(); toast('This order was cancelled.'); enterMain('menu'); }
         else {
           if (wasStatus === 'broadcast') openTracking(order); else renderTracking(order);
@@ -1070,31 +1348,56 @@
     }, 3000);
   }
 
-  /* ---------- Profile ---------- */
+  /* ---------- Profile ----------
+     Finished work only, in two separate lists. ORDERED holds the
+     orders this user placed as a customer. DELIVERED holds the
+     deliveries this user completed as a partner. Anything still in
+     progress stays on its own screen and lands here once finished. */
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  }
   function renderProfile() {
     var acc = store.account;
     if (!acc) return;
     $('profile-name').textContent = acc.name;
     $('profile-mobile').textContent = 'Mobile ' + acc.mobile;
     api('/api/orders/mine').then(function (data) {
-      var wrap = $('profile-orders');
+      var wrap = $('profile-ordered');
       wrap.innerHTML = '';
-      if (!data.orders.length) { wrap.innerHTML = '<div class="empty">No orders yet. Your orders will appear here.</div>'; return; }
-      data.orders.forEach(function (o) {
+      var finished = data.orders.filter(function (o) { return ['delivered', 'confirming', 'cancelled', 'refunded', 'disputed'].indexOf(o.status) !== -1; });
+      if (!finished.length) { wrap.innerHTML = '<div class="empty">No finished orders yet. Orders you place will appear here once they finish.</div>'; }
+      finished.forEach(function (o) {
         var card = document.createElement('div');
         card.className = 'card';
-        var statusText = { broadcast: 'Looking for a rider', accepted: 'Rider accepted', picked: 'On the way', confirming: 'Delivered, confirming', delivered: 'Delivered', disputed: 'Delivery issue raised', refunded: 'Refunded', cancelled: 'Cancelled' }[o.status];
+        var statusText = { confirming: 'Delivered', delivered: 'Delivered', disputed: 'Delivery issue raised', refunded: 'Refunded', cancelled: 'Cancelled' }[o.status];
         card.innerHTML = '<h3></h3><p class="small muted" style="font-weight:600"></p><p class="small" style="font-weight:700;margin-top:4px"></p>';
-        card.querySelector('h3').textContent = o.shopName;
-        card.querySelectorAll('p')[0].textContent = o.number + ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
-        card.querySelectorAll('p')[1].textContent = statusText + ' · Rs ' + o.paidAmount;
-        if (['broadcast', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1) {
-          card.style.cursor = 'pointer';
-          card.addEventListener('click', function () {
-            currentOrderId = o.id; lastOrder = o;
-            if (o.status === 'broadcast') openWaiting(o); else openTracking(o);
-          });
-        }
+        card.querySelector('h3').textContent = o.kind === 'gate' ? (o.itemType === 'parcel' ? 'MAIN GATE PARCEL' : 'MAIN GATE PICKUP') : o.shopName;
+        card.querySelectorAll('p')[0].textContent = o.kind === 'gate'
+          ? o.number + ' · To ' + o.dropPoint + ' · Size ' + sizeLabel(o.declaredSize || 'small') + (o.actualSize ? ' · Actual size ' + sizeLabel(o.actualSize) : '') + (o.fragile ? ' · Fragile' : '')
+          : o.number + ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
+        card.querySelectorAll('p')[1].textContent = statusText + ' · Total paid Rs ' + o.paidAmount + ' · ' + fmtDate(o.createdAt);
+        wrap.appendChild(card);
+      });
+    }).catch(function () {});
+    api('/api/rider/mine').then(function (data) {
+      var wrap = $('profile-delivered');
+      wrap.innerHTML = '';
+      var byId = {};
+      data.orders.forEach(function (o) { byId[o.id] = o; });
+      var done = (data.settlements || []).filter(function (s) { return ['confirming', 'payable', 'settled'].indexOf(s.status) !== -1; });
+      if (!done.length) { wrap.innerHTML = '<div class="empty">No deliveries completed yet. Deliveries you complete as a partner will appear here.</div>'; return; }
+      done.forEach(function (s) {
+        var o = byId[s.orderId] || {};
+        var card = document.createElement('div');
+        card.className = 'card';
+        var earning = s.deliveryCharge - (s.deduction || 0);
+        card.innerHTML = '<h3></h3><p class="small muted" style="font-weight:600"></p><p class="small" style="font-weight:700;margin-top:4px"></p>';
+        card.querySelector('h3').textContent = s.kind === 'effort' ? 'GATE EFFORT FEE' : (o.kind === 'gate' ? 'MAIN GATE DELIVERY' : (o.shopName || 'Delivery'));
+        card.querySelectorAll('p')[0].textContent = s.orderNumber + (o.dropPoint ? ' · Drop at ' + o.dropPoint : '') + ' · ' + fmtDate(s.createdAt);
+        card.querySelectorAll('p')[1].textContent = s.kind === 'effort'
+          ? 'You earned Rs ' + s.total + ' for travelling to the gate'
+          : 'You earned Rs ' + earning + (s.deduction ? ' · Late deduction Rs ' + s.deduction : '');
         wrap.appendChild(card);
       });
     }).catch(function () {});
@@ -1114,7 +1417,7 @@
      customer ordering. */
 
   function deliveryStatusText(o) {
-    return { broadcast: 'Looking for a rider', accepted: 'Rider accepted', picked: 'On the way', confirming: 'Delivered, confirming', delivered: 'Delivered', disputed: 'Delivery issue raised', refunded: 'Refunded', cancelled: 'Cancelled' }[o.status];
+    return { broadcast: 'Looking for a rider', awaiting_prepay: 'Payment pending', awaiting_payment: 'Rider found, payment pending', accepted: 'Rider accepted', picked: 'On the way', confirming: 'Delivered, confirming', delivered: 'Delivered', disputed: 'Delivery issue raised', refunded: 'Refunded', cancelled: 'Cancelled' }[o.status];
   }
   function renderMyDeliveries() {
     api('/api/orders/mine').then(function (data) {
@@ -1134,7 +1437,7 @@
           ? o.number + ' · To ' + o.dropPoint + (o.note ? ' · ' + o.note : '')
           : o.number + ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
         card.querySelectorAll('p')[1].textContent = deliveryStatusText(o) + ' · Rs ' + o.paidAmount;
-        if (['broadcast', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1) {
+        if (['broadcast', 'awaiting_prepay', 'awaiting_payment', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1) {
           card.style.cursor = 'pointer';
           card.addEventListener('click', function () {
             currentOrderId = o.id; lastOrder = o;
@@ -1152,12 +1455,68 @@
   var partnerVerification = { status: 'none', documents: null, clip: null };
   var partnerModeOn = false;
   var partnerLocationAllowed = false;
+  var partnerRating = { count: 0, average: null };
+  var partnerDropLimit = 20;
+  var lastPartnerPos = null;
   var partnerPollTimer = null;
   var partnerTickTimer = null;
   var requestsCache = [];
   var mineCache = [];
   var activeOrdersCache = [];
   var shareTimer = null;
+
+  function haversineM(lat1, lng1, lat2, lng2) {
+    var R = 6371000;
+    var dLat = (lat2 - lat1) * Math.PI / 180;
+    var dLng = (lng2 - lng1) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+      Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function fmtDist(m) {
+    if (typeof m !== 'number' || !isFinite(m)) return '';
+    if (m < 1000) return Math.round(m) + ' m';
+    return (Math.round(m / 100) / 10) + ' km';
+  }
+
+  /* ---------- New request sound ----------
+     A short two tone ping, made with Web Audio so no file is
+     needed. Browsers only allow sound after the user has tapped
+     something, so the sound unlocks on the first tap anywhere and
+     stays silent until then. */
+  var audioCtx = null;
+  var audioUnlocked = false;
+  document.addEventListener('pointerdown', function () {
+    if (audioUnlocked) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      if (audioCtx.resume) audioCtx.resume();
+      audioUnlocked = true;
+    } catch (e) {}
+  });
+  function playRequestPing() {
+    if (!audioUnlocked || !audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      [880, 1318].forEach(function (freq, i) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.18, t + i * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t + i * 0.16);
+        osc.stop(t + i * 0.16 + 0.16);
+      });
+    } catch (e) {}
+  }
+  var knownRequestIds = null;
   var photoStore = {};
 
   function renderDelivery() {
@@ -1187,6 +1546,7 @@
       partnerVerification = r.verification || partnerVerification;
       partnerModeOn = r.riderMode !== false;
       partnerLocationAllowed = !!r.locationAllowed;
+      partnerRating = r.rating || partnerRating;
       if (store.account) {
         store.account.verification = partnerVerification;
         store.account.riderMode = partnerModeOn;
@@ -1216,6 +1576,13 @@
     else status.textContent = 'You are an approved delivery partner. Your rider mode is off, so new requests will not reach you.';
     $('partner-join').classList.toggle('hidden', !(v.status === 'none' || v.status === 'rejected'));
     $('partner-work').classList.toggle('hidden', !approved);
+    var ratingEl = $('partner-rating');
+    if (approved && partnerRating && partnerRating.average) {
+      ratingEl.classList.remove('hidden');
+      ratingEl.textContent = 'Your rider rating: ' + partnerRating.average + ' of 5, from ' + partnerRating.count + ' ratings.';
+    } else {
+      ratingEl.classList.add('hidden');
+    }
     var docs = $('verify-docs');
     if (v.documents) {
       docs.classList.remove('hidden');
@@ -1332,7 +1699,7 @@
   function requestPartnerLocation() {
     if (!navigator.geolocation) { postPermission(false); return; }
     navigator.geolocation.getCurrentPosition(
-      function () { postPermission(true); },
+      function (pos) { lastPartnerPos = { lat: pos.coords.latitude, lng: pos.coords.longitude }; postPermission(true); },
       function () { postPermission(false); },
       { timeout: 8000 }
     );
@@ -1341,6 +1708,7 @@
   function shareOnce() {
     if (!navigator.geolocation || !partnerLocationAllowed) return;
     navigator.geolocation.getCurrentPosition(function (pos) {
+      lastPartnerPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       activeOrdersCache.forEach(function (o) {
         api('/api/rider/orders/' + o.id + '/location', { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } }).catch(function () {});
       });
@@ -1445,10 +1813,25 @@
       var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-deadline'); });
       if (order) el.textContent = deadlineText(order);
     });
+    document.querySelectorAll('[data-paywait]').forEach(function (el) {
+      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-paywait'); });
+      if (order && order.payDeadlineAt) {
+        var left = Math.max(0, Math.round((order.payDeadlineAt - Date.now()) / 1000));
+        var mm = Math.floor(left / 60), ss = left % 60;
+        el.textContent = 'Customer payment window: ' + mm + ':' + (ss < 10 ? '0' : '') + ss + ' left';
+      }
+    });
   }
   function refreshRequests() {
     if (!store.token) return;
     api('/api/rider/requests').then(function (data) {
+      if (typeof data.dropLimitMinutes === 'number') partnerDropLimit = data.dropLimitMinutes;
+      var ids = (data.requests || []).map(function (o) { return o.id; });
+      if (knownRequestIds && partnerModeOn) {
+        var fresh = ids.filter(function (id) { return !knownRequestIds.has(id); });
+        if (fresh.length) playRequestPing();
+      }
+      knownRequestIds = new Set(ids);
       requestsCache = data.requests;
       renderRequests();
     }).catch(function () {});
@@ -1481,12 +1864,49 @@
         tag.textContent = 'MAIN GATE PICKUP';
         tag.style.marginBottom = '8px';
         card.insertBefore(tag, card.firstChild);
+        if (order.itemType === 'parcel' && order.fragile) {
+          var ftag = document.createElement('span');
+          ftag.className = 'pill-tag red';
+          ftag.textContent = 'FRAGILE';
+          ftag.style.margin = '0 0 8px 8px';
+          card.insertBefore(ftag, tag.nextSibling);
+        }
         card.querySelector('p.small').textContent = (order.note ? 'Arriving: ' + order.note + ' · ' : 'Food ordered on Zomato or Swiggy · ') +
           'No food bill to pay. The customer already paid for the food.';
       } else {
         card.querySelector('p.small').textContent = itemsText + ' · Food bill Rs ' + order.foodTotal + ' (you pay at the shop and get it back)';
       }
       card.querySelector('.fare-large').textContent = 'Rs ' + order.deliveryCharge;
+      /* The facts a Blinkit or Zomato rider sees before accepting:
+         where the pickup is, how far everything is, what he pays at
+         the shop, what he receives in full, and the drop deadline. */
+      var facts = document.createElement('div');
+      facts.className = 'facts-box';
+      var lines = [];
+      var pickupName = order.kind === 'gate' ? 'Campus Main Gate' : order.shopName;
+      var toPickup = (lastPartnerPos && partnerLocationAllowed && typeof order.shopLat === 'number')
+        ? haversineM(lastPartnerPos.lat, lastPartnerPos.lng, order.shopLat, order.shopLng) : null;
+      var leg = (typeof order.shopLat === 'number' && typeof order.dropLat === 'number')
+        ? haversineM(order.shopLat, order.shopLng, order.dropLat, order.dropLng) : null;
+      lines.push('Pickup: ' + pickupName + '.' + (toPickup !== null ? ' You are about ' + fmtDist(toPickup) + ' away.' : ' Turn on live location to see your distance to the pickup.'));
+      if (leg !== null) lines.push('Pickup to drop: ' + fmtDist(leg) + (toPickup !== null ? ' · Total trip: ' + fmtDist(toPickup + leg) : ''));
+      if (order.kind === 'gate' && order.itemType === 'parcel') {
+        lines.push('Parcel. Expected size: ' + sizeLabel(order.declaredSize || 'small') + ', customer declared.');
+        if (order.fragile) lines.push('FRAGILE. This parcel needs careful handling.');
+        var gb = order.chargeBreakdown || {};
+        lines.push('Charge set by JustEat: size Rs ' + (gb.sizeBase || 0) + ' plus distance Rs ' + (gb.distancePart || 0) + (gb.fragileFee ? ' plus fragile care Rs ' + gb.fragileFee : '') + '. It never changes.');
+        lines.push('Nothing to pay at the gate.');
+      } else if (order.kind === 'gate') {
+        lines.push('Food. Size ' + sizeLabel(order.declaredSize || 'small') + ', customer declared. Nothing to pay at the gate.');
+      } else {
+        lines.push('You pay Rs ' + order.foodTotal + ' at the shop from your own pocket. You get it back with your fare after delivery.');
+      }
+      lines.push('You receive the full delivery charge of Rs ' + order.deliveryCharge + '.');
+      lines.push('Drop deadline: ' + partnerDropLimit + ' minutes from pickup.');
+      facts.innerHTML = lines.map(function (t) { return '<div class="fact-line"></div>'; }).join('');
+      facts.querySelectorAll('.fact-line').forEach(function (el, i) { el.textContent = lines[i]; });
+      var anchor = card.querySelector('p.small');
+      anchor.parentNode.insertBefore(facts, anchor.nextSibling);
       card.querySelector('[data-countdown]').textContent = countdownText(order);
       card.querySelector('[data-act="accept"]').textContent = 'ACCEPT FOR RS ' + order.deliveryCharge;
       card.querySelectorAll('.chip').forEach(function (chip) {
@@ -1520,13 +1940,67 @@
       renderMine(data.orders);
       renderSettlements(data.settlements);
     }).catch(function () {});
+    api('/api/rider/earnings').then(renderEarnings).catch(function () {});
   }
+  function renderEarnings(data) {
+    var wrap = $('earnings-summary');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      '<div class="bill-row"><span>Today</span><span>Rs ' + data.today + '</span></div>' +
+      '<div class="bill-row"><span>This week</span><span>Rs ' + data.week + '</span></div>' +
+      '<div class="bill-row total"><span>Deliveries completed</span><span>' + data.totalDeliveries + '</span></div>';
+    wrap.appendChild(card);
+  }
+  function navButton(order, toDrop) {
+    var a = document.createElement('a');
+    a.className = 'btn btn-ghost mt';
+    a.style.display = 'block';
+    a.style.textAlign = 'center';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    var lat = toDrop ? order.dropLat : order.shopLat;
+    var lng = toDrop ? order.dropLng : order.shopLng;
+    a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng;
+    a.textContent = toDrop ? 'NAVIGATE TO DROP POINT' : 'NAVIGATE TO PICKUP';
+    return a;
+  }
+  function issuesBlock(card, order) {
+    (order.issues || []).forEach(function (issue) {
+      var p = document.createElement('p');
+      p.className = 'small';
+      p.style.cssText = 'font-weight:700;margin-top:8px;color:var(--amber)';
+      p.textContent = 'Issue sent to the Check Centre: ' + issue.label + '.';
+      card.appendChild(p);
+    });
+    if (order.status !== 'accepted' && order.status !== 'picked') return;
+    var row = document.createElement('div');
+    row.className = 'issue-row';
+    [['not-answering', 'CUSTOMER NOT ANSWERING'], ['wrong-drop', 'WRONG DROP POINT'], ['shop-problem', 'PROBLEM AT THE SHOP']].forEach(function (pair) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'issue-btn';
+      b.textContent = pair[1];
+      b.addEventListener('click', function () {
+        api('/api/rider/orders/' + order.id + '/issue', { method: 'POST', body: { type: pair[0] } }).then(function () {
+          toast('Issue sent to the Check Centre.');
+          refreshMine();
+        }).catch(function (e) { toast(e.message); });
+      });
+      row.appendChild(b);
+    });
+    card.appendChild(row);
+  }
+  var gateSizeChoice = {};
+  var gateDeclineReason = {};
   function renderMine(orders) {
     mineCache = orders;
     var wrap = $('my-list');
     if (!wrap) return;
     wrap.innerHTML = '';
-    var active = orders.filter(function (o) { return ['accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
+    var active = orders.filter(function (o) { return ['awaiting_payment', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
     activeOrdersCache = orders.filter(function (o) { return o.status === 'accepted' || o.status === 'picked'; });
     updateSharing();
     if (!active.length) { wrap.innerHTML = '<div class="empty on-dark">No deliveries in hand right now.</div>'; return; }
@@ -1541,9 +2015,67 @@
         : '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
           '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
           '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
-      if (order.status === 'accepted' && order.kind === 'gate') {
+      if (order.status === 'awaiting_payment') {
         card.innerHTML = head +
-          '<p class="small" style="font-weight:600;margin-top:10px">Go to the Campus Main Gate. The Zomato or Swiggy delivery person will be there with the food. If they ask for a handover code, tap Ask for code and the customer will send it in the app. Then add a photo of the food and tap Picked up.</p>';
+          '<div class="wait-banner">The customer has not paid yet. Please do not buy anything. He has 3 minutes to pay Rs ' + order.paidAmount + ' into the app.</div>' +
+          '<div class="count-box mt" data-paywait="' + order.id + '"></div>';
+      } else if (order.status === 'accepted' && order.kind === 'gate') {
+        card.innerHTML = head;
+        if (order.paidAt) {
+          var pb = document.createElement('div');
+          pb.className = 'paid-banner';
+          pb.textContent = order.itemType === 'parcel'
+            ? 'The customer has paid Rs ' + order.paidAmount + ' into the app. You can collect the parcel.'
+            : 'Customer has paid Rs ' + order.paidAmount + ' into the app. Go and collect now.';
+          card.appendChild(pb);
+        }
+        var am = order.askMore;
+        if (am && am.status === 'pending') {
+          var wb = document.createElement('div');
+          wb.className = 'wait-banner';
+          wb.textContent = 'You asked for Rs ' + am.extra + ' extra because the parcel is bigger than declared (actual size ' + sizeLabel(am.actualSize) + '). The customer is deciding. Please wait at the gate.';
+          card.appendChild(wb);
+          wrap.appendChild(card);
+          return;
+        }
+        if (am && am.status === 'paid') {
+          var ab = document.createElement('div');
+          ab.className = 'paid-banner';
+          ab.textContent = 'The customer paid the extra Rs ' + am.extra + '. The final charge is Rs ' + order.deliveryCharge + '. You can complete the pickup now.';
+          card.appendChild(ab);
+          if (order.fragile) {
+            var fc = document.createElement('label');
+            fc.className = 'fragile-row';
+            fc.innerHTML = '<input type="checkbox" data-fragile-confirm><span><b>FRAGILE</b><br><span class="small muted" style="font-weight:600">I can carry this parcel safely.</span></span>';
+            card.appendChild(fc);
+          }
+          var doneBtn = document.createElement('button');
+          doneBtn.type = 'button';
+          doneBtn.className = 'btn btn-navy mt';
+          doneBtn.textContent = 'COMPLETE PICKUP';
+          doneBtn.addEventListener('click', function () {
+            var body = {};
+            if (order.fragile) {
+              var box = card.querySelector('[data-fragile-confirm]');
+              if (!box || !box.checked) { toast('Please confirm you can carry the fragile parcel safely.'); return; }
+              body.fragileConfirm = true;
+            }
+            api('/api/rider/orders/' + order.id + '/pickup', { method: 'POST', body: body }).then(function () {
+              toast('Pickup done. Head to ' + order.dropPoint + '.');
+              refreshMine();
+            }).catch(function (e) { toast(e.message); });
+          });
+          card.appendChild(doneBtn);
+          card.appendChild(navButton(order, false));
+          issuesBlock(card, order);
+          wrap.appendChild(card);
+          return;
+        }
+        var intro = document.createElement('p');
+        intro.className = 'small';
+        intro.style.cssText = 'font-weight:600;margin-top:10px';
+        intro.textContent = 'Go to the Campus Main Gate. The Zomato or Swiggy delivery person will be there with the food. If they ask for a handover code, tap Ask for code and the customer will send it in the app. Then add a photo and tap Picked up.';
+        card.appendChild(intro);
         if (order.handoverCode) {
           var codeBox = document.createElement('div');
           codeBox.className = 'code-box mt';
@@ -1571,6 +2103,52 @@
         }
         var gatePickupKey = order.id + ':pickup';
         wirePhoto(card, 'ADD PICKUP PHOTO', photoStore[gatePickupKey] || '', function (url) { photoStore[gatePickupKey] = url; });
+        var fragileBox = null;
+        if (order.itemType === 'parcel') {
+          var sizeHead = document.createElement('p');
+          sizeHead.className = 'small';
+          sizeHead.style.cssText = 'font-weight:700;margin-top:12px';
+          sizeHead.textContent = 'Actual size at the gate (declared: ' + sizeLabel(order.declaredSize || 'small') + ')';
+          card.appendChild(sizeHead);
+          var srow = document.createElement('div');
+          srow.className = 'choice-row';
+          srow.style.marginTop = '8px';
+          [['same', 'SAME AS DECLARED'], ['up', 'ONE SIZE UP'], ['down', 'ONE SIZE DOWN']].forEach(function (pair) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'choice-btn' + ((gateSizeChoice[order.id] || 'same') === pair[0] ? ' active' : '');
+            b.style.fontSize = '12px';
+            b.style.padding = '9px 0';
+            b.textContent = pair[1];
+            b.addEventListener('click', function () {
+              gateSizeChoice[order.id] = pair[0];
+              refreshMine();
+            });
+            srow.appendChild(b);
+          });
+          card.appendChild(srow);
+          if (order.fragile) {
+            fragileBox = document.createElement('label');
+            fragileBox.className = 'fragile-row';
+            fragileBox.innerHTML = '<input type="checkbox" data-fragile-confirm><span><b>FRAGILE</b><br><span class="small muted" style="font-weight:600">I can carry this parcel safely.</span></span>';
+            card.appendChild(fragileBox);
+          }
+          var askMoreBtn = document.createElement('button');
+          askMoreBtn.type = 'button';
+          askMoreBtn.className = 'btn btn-white mt';
+          askMoreBtn.style.border = '2px solid var(--blue)';
+          askMoreBtn.textContent = 'ASK MORE (BIGGER PARCEL)';
+          askMoreBtn.addEventListener('click', function () {
+            if ((gateSizeChoice[order.id] || 'same') !== 'up') { toast('Ask more is only when the parcel is bigger than declared. Please choose ONE SIZE UP first.'); return; }
+            var photo = photoStore[gatePickupKey] || '';
+            if (!photo) { toast('Please add a photo of the parcel first. It is the proof for the customer.'); return; }
+            api('/api/rider/orders/' + order.id + '/ask-more', { method: 'POST', body: { actual: 'up', photo: photo } }).then(function (data) {
+              toast('Extra of Rs ' + data.order.askMore.extra + ' asked. Please wait at the gate for the customer to decide.');
+              refreshMine();
+            }).catch(function (e) { toast(e.message); });
+          });
+          card.appendChild(askMoreBtn);
+        }
         var gatePickupBtn = document.createElement('button');
         gatePickupBtn.type = 'button';
         gatePickupBtn.className = 'btn btn-navy mt';
@@ -1578,15 +2156,69 @@
         gatePickupBtn.addEventListener('click', function () {
           var pickupPhoto = photoStore[gatePickupKey] || '';
           if (!pickupPhoto) { toast('Please add a photo of the picked food first.'); return; }
-          api('/api/rider/orders/' + order.id + '/pickup', { method: 'POST', body: { photo: pickupPhoto } }).then(function () {
+          var body = { photo: pickupPhoto };
+          if (order.itemType === 'parcel') {
+            var choice = gateSizeChoice[order.id] || 'same';
+            if (choice === 'up') { toast('This parcel is bigger than declared. Please tap Ask more so the customer can pay the difference first.'); return; }
+            body.actual = choice;
+            if (order.fragile) {
+              var box = card.querySelector('[data-fragile-confirm]');
+              if (!box || !box.checked) { toast('Please confirm you can carry the fragile parcel safely.'); return; }
+              body.fragileConfirm = true;
+            }
+          }
+          api('/api/rider/orders/' + order.id + '/pickup', { method: 'POST', body: body }).then(function () {
             delete photoStore[gatePickupKey];
             toast('Pickup done. Head to ' + order.dropPoint + '.');
             refreshMine();
           }).catch(function (e) { toast(e.message); });
         });
         card.appendChild(gatePickupBtn);
+        if (order.itemType === 'parcel') {
+          var dHead = document.createElement('p');
+          dHead.className = 'small';
+          dHead.style.cssText = 'font-weight:700;margin-top:14px';
+          dHead.textContent = 'Cannot carry this parcel at all?';
+          card.appendChild(dHead);
+          var drow = document.createElement('div');
+          drow.className = 'choice-row';
+          drow.style.marginTop = '8px';
+          [['too-big', 'TOO BIG TO CARRY'], ['cannot-carry', 'CANNOT CARRY SAFELY']].forEach(function (pair) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'choice-btn' + (gateDeclineReason[order.id] === pair[0] ? ' active' : '');
+            b.style.fontSize = '12px';
+            b.style.padding = '9px 0';
+            b.textContent = pair[1];
+            b.addEventListener('click', function () {
+              gateDeclineReason[order.id] = pair[0];
+              refreshMine();
+            });
+            drow.appendChild(b);
+          });
+          card.appendChild(drow);
+          var declineBtn = document.createElement('button');
+          declineBtn.type = 'button';
+          declineBtn.className = 'btn btn-red mt';
+          declineBtn.textContent = 'DECLINE AT THE GATE';
+          declineBtn.addEventListener('click', function () {
+            var reason = gateDeclineReason[order.id];
+            if (!reason) { toast('Please choose a reason first: too big to carry, or cannot carry safely.'); return; }
+            var photo = photoStore[gatePickupKey] || '';
+            if (!photo) { toast('Please add a photo of the parcel first. It stays on the order as proof.'); return; }
+            api('/api/rider/orders/' + order.id + '/gate-decline', { method: 'POST', body: { reason: reason, actual: gateSizeChoice[order.id] || 'same', photo: photo } }).then(function () {
+              delete photoStore[gatePickupKey];
+              toast('Declined at the gate. The request is looking for another rider. No penalty for you.');
+              refreshMine(); refreshRequests();
+            }).catch(function (e) { toast(e.message); });
+          });
+          card.appendChild(declineBtn);
+        }
+        card.appendChild(navButton(order, false));
+        issuesBlock(card, order);
       } else if (order.status === 'accepted') {
         card.innerHTML = head +
+          '<div class="paid-banner">Customer has paid Rs ' + order.paidAmount + ' into the app. Go and buy now.</div>' +
           '<p class="small" style="font-weight:600;margin-top:10px">Buy the food at the shop with your own money, enter the amount you paid, and add a photo of the picked order. The customer sees the photo as proof the food is picked.</p>' +
           '<div class="charge-input-wrap mt"><span class="rs">Rs</span><input class="charge-input" type="number" inputmode="numeric" value="' + order.foodTotal + '" data-fronted></div>';
         var pickupKey = order.id + ':pickup';
@@ -1606,10 +2238,32 @@
           }).catch(function (e) { toast(e.message); });
         });
         card.appendChild(pickupBtn);
+        card.appendChild(navButton(order, false));
+        issuesBlock(card, order);
       } else if (order.status === 'picked') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>' +
           '<div class="count-box mt" data-deadline="' + order.id + '">' + deadlineText(order) + '</div>';
+        if (order.reachedAt) {
+          var rp = document.createElement('p');
+          rp.className = 'small';
+          rp.style.cssText = 'font-weight:700;margin-top:10px;color:var(--green)';
+          rp.textContent = 'You marked reached. The customer can see you have arrived.';
+          card.appendChild(rp);
+        } else {
+          var reachBtn = document.createElement('button');
+          reachBtn.type = 'button';
+          reachBtn.className = 'btn btn-white mt';
+          reachBtn.style.border = '2px solid var(--blue)';
+          reachBtn.textContent = 'REACHED';
+          reachBtn.addEventListener('click', function () {
+            api('/api/rider/orders/' + order.id + '/reach', { method: 'POST', body: {} }).then(function () {
+              toast('Reached marked. The customer can see you have arrived.');
+              refreshMine();
+            }).catch(function (e) { toast(e.message); });
+          });
+          card.appendChild(reachBtn);
+        }
         if (order.pickupPhoto) {
           var pp = document.createElement('img');
           pp.className = 'order-photo';
@@ -1633,6 +2287,8 @@
           }).catch(function (e) { toast(e.message); });
         });
         card.appendChild(deliverBtn);
+        card.appendChild(navButton(order, true));
+        issuesBlock(card, order);
       } else if (order.status === 'confirming') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:700;margin-top:10px;color:var(--amber)">Delivered. Money releases in about 2 minutes if the customer does not raise an issue.</p>';
