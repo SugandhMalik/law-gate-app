@@ -75,13 +75,13 @@ function desiMenu() {
     ['tea', 'Tea', 'Drinks', 25, true],
     ['coffee', 'Coffee', 'Drinks', 30, true]
   ];
-  return rows.map(r => ({ id: r[0], name: r[1], category: r[2], price: r[3], veg: r[4], on: true }));
+  return rows.map(r => ({ id: r[0], name: r[1], category: r[2], price: r[3], veg: r[4], on: true, img: '/images/dish-' + r[0] + '.jpg' }));
 }
 function seedState() {
   const restaurants = [
     {
       id: 'rest-desi', name: 'Desi And Delicious', tagline: '100 percent pure veg, multi cuisine',
-      area: 'Campus Food Street', lat: 31.2553, lng: 75.7039,
+      area: 'Campus Food Street', lat: 31.2553, lng: 75.7039, image: '/images/rest-desi.jpg',
       cuisines: ['South Indian', 'North Indian', 'Thali'], pureVeg: true,
       costForTwo: 300, baseMinutes: 25, status: 'pending',
       ownerName: 'Shinu', ownerPhone: '7508141971', fssai: 'Licence copy held by Sam',
@@ -91,35 +91,35 @@ function seedState() {
     },
     {
       id: 'rest-sharma', name: 'Sharma Vaishno Dhaba', tagline: 'Ghar jaisa khana, din bhar',
-      area: 'Near Campus Main Gate', lat: 31.2492, lng: 75.6988,
+      area: 'Near Campus Main Gate', lat: 31.2492, lng: 75.6988, image: '/images/rest-sharma.jpg',
       cuisines: ['North Indian', 'Chinese'], pureVeg: true,
       costForTwo: 400, baseMinutes: 30, status: 'live',
       ownerName: 'Demo owner', ownerPhone: '9812345670', fssai: 'Licence copy held by Sam',
       gstin: 'Given at onboarding', deliveryMode: 'own',
       ratingAvg: 4.3, ratingCount: 132, appliedAt: nowMs(), note: 'Demo listing so the rating rule can be seen working.',
       menu: [
-        { id: 'sh-dal-makhani', name: 'Dal Makhani', category: 'Main Course', price: 180, veg: true, on: true },
-        { id: 'sh-shahi-paneer', name: 'Shahi Paneer', category: 'Main Course', price: 220, veg: true, on: true },
-        { id: 'sh-veg-noodles', name: 'Veg Hakka Noodles', category: 'Chinese', price: 150, veg: true, on: true },
-        { id: 'sh-manchurian', name: 'Veg Manchurian', category: 'Chinese', price: 160, veg: true, on: true },
-        { id: 'sh-butter-naan', name: 'Butter Naan', category: 'Breads', price: 40, veg: true, on: true },
-        { id: 'sh-lassi', name: 'Sweet Lassi', category: 'Drinks', price: 60, veg: true, on: true }
+        { id: 'sh-dal-makhani', img: '/images/dish-sh-dal-makhani.jpg', name: 'Dal Makhani', category: 'Main Course', price: 180, veg: true, on: true },
+        { id: 'sh-shahi-paneer', img: '/images/dish-sh-shahi-paneer.jpg', name: 'Shahi Paneer', category: 'Main Course', price: 220, veg: true, on: true },
+        { id: 'sh-veg-noodles', img: '/images/dish-sh-veg-noodles.jpg', name: 'Veg Hakka Noodles', category: 'Chinese', price: 150, veg: true, on: true },
+        { id: 'sh-manchurian', img: '/images/dish-sh-manchurian.jpg', name: 'Veg Manchurian', category: 'Chinese', price: 160, veg: true, on: true },
+        { id: 'sh-butter-naan', img: '/images/dish-sh-butter-naan.jpg', name: 'Butter Naan', category: 'Breads', price: 40, veg: true, on: true },
+        { id: 'sh-lassi', img: '/images/dish-sh-lassi.jpg', name: 'Sweet Lassi', category: 'Drinks', price: 60, veg: true, on: true }
       ]
     },
     {
       id: 'rest-campus-rolls', name: 'Campus Rolls And More', tagline: 'Rolls, momos and quick bites',
-      area: 'Campus Market', lat: 31.2612, lng: 75.7112,
+      area: 'Campus Market', lat: 31.2612, lng: 75.7112, image: '/images/rest-campus-rolls.jpg',
       cuisines: ['Fast Food', 'Rolls', 'Momos'], pureVeg: false,
       costForTwo: 250, baseMinutes: 18, status: 'live',
       ownerName: 'Demo owner', ownerPhone: '9812345671', fssai: 'Licence copy held by Sam',
       gstin: 'Given at onboarding', deliveryMode: 'own',
       ratingAvg: 4.6, ratingCount: 18, appliedAt: nowMs(), note: 'Demo listing with few ratings, so it carries the New tag.',
       menu: [
-        { id: 'cr-paneer-roll', name: 'Paneer Tikka Roll', category: 'Rolls', price: 130, veg: true, on: true },
-        { id: 'cr-chicken-roll', name: 'Chicken Roll', category: 'Rolls', price: 160, veg: false, on: true },
-        { id: 'cr-veg-momos', name: 'Veg Steam Momos (8 pc)', category: 'Momos', price: 110, veg: true, on: true },
-        { id: 'cr-chicken-momos', name: 'Chicken Momos (8 pc)', category: 'Momos', price: 150, veg: false, on: true },
-        { id: 'cr-cold-drink', name: 'Cold Drink (250 ml)', category: 'Drinks', price: 30, veg: true, on: true }
+        { id: 'cr-paneer-roll', img: '/images/dish-cr-paneer-roll.jpg', name: 'Paneer Tikka Roll', category: 'Rolls', price: 130, veg: true, on: true },
+        { id: 'cr-chicken-roll', img: '/images/dish-cr-chicken-roll.jpg', name: 'Chicken Roll', category: 'Rolls', price: 160, veg: false, on: true },
+        { id: 'cr-veg-momos', img: '/images/dish-cr-veg-momos.jpg', name: 'Veg Steam Momos (8 pc)', category: 'Momos', price: 110, veg: true, on: true },
+        { id: 'cr-chicken-momos', img: '/images/dish-cr-chicken-momos.jpg', name: 'Chicken Momos (8 pc)', category: 'Momos', price: 150, veg: false, on: true },
+        { id: 'cr-cold-drink', img: '/images/dish-cr-cold-drink.jpg', name: 'Cold Drink (250 ml)', category: 'Drinks', price: 30, veg: true, on: true }
       ]
     }
   ];
@@ -196,6 +196,7 @@ function restaurantCard(r, lat, lng) {
     cuisines: r.cuisines, pureVeg: r.pureVeg, costForTwo: r.costForTwo,
     distanceKm: Math.round(dist * 10) / 10,
     deliveryMinutes: r.baseMinutes + Math.round(dist * 6),
+    image: r.image || null,
     showRating: rated, ratingAvg: rated ? r.ratingAvg : null,
     ratingCount: r.ratingCount, isNew: !rated,
     deliveryBadge: 'Delivery Rs ' + CUSTOMER_DELIVERY_HALF + ' for you'
@@ -208,10 +209,22 @@ function sortDefault(cards) {
   fresh.sort((a, b) => a.distanceKm - b.distanceKm);
   return rated.concat(fresh);
 }
-function suggestedRiderCharge(distanceKm) {
+function suggestedRiderCharge(distanceKm, restaurantId) {
+  // Learned first: once a restaurant has 3 or more completed student partner
+  // deliveries, the suggestion is the average charge riders actually accepted
+  // on that route, rounded to the nearest Rs 5. Until then a distance based
+  // figure stands in.
+  if (restaurantId) {
+    const past = state.orders.filter(o => o.type === 'rider' && o.restaurantId === restaurantId && o.stage === 'Delivered');
+    if (past.length >= 3) {
+      const avg = past.reduce((s, o) => s + o.deliveryTotal, 0) / past.length;
+      const rounded = Math.round(avg / 5) * 5;
+      return { charge: Math.min(300, Math.max(10, rounded)), learnedFrom: past.length };
+    }
+  }
   const raw = 30 + distanceKm * 10;
   const rounded = Math.round(raw / 5) * 5;
-  return Math.min(150, Math.max(30, rounded));
+  return { charge: Math.min(150, Math.max(30, rounded)), learnedFrom: 0 };
 }
 
 /* ---------------- discount ---------------- */
@@ -248,7 +261,11 @@ function orderForCustomer(o) {
     discount: o.discount, grandTotal: o.grandTotal, paymentMethod: o.paymentMethod,
     paymentState: o.paymentState, stage: o.stage, createdAt: o.createdAt,
     addressText: o.address.text, addressArea: o.address.area,
+    dropLat: o.address.lat, dropLng: o.address.lng,
     riderName: o.riderName || null, deliveryCode: o.deliveryCode,
+    riderLat: o.stage === 'Picked up' ? (o.riderLat != null ? o.riderLat : null) : null,
+    riderLng: o.stage === 'Picked up' ? (o.riderLng != null ? o.riderLng : null) : null,
+    riderLocAt: o.stage === 'Picked up' ? (o.riderLocAt || null) : null,
     canCancel: canCustomerCancel(o),
     counters: (o.counters || []).filter(c => counterState(c) === 'pending').map(c => ({
       id: c.id, riderName: c.riderName, charge: c.charge, extra: c.extra, expiresAt: c.expiresAt
@@ -309,6 +326,7 @@ function restaurantDetail(req, res, url, id) {
   const lng = parseFloat(url.searchParams.get('lng'));
   const out = {
     id: r.id, name: r.name, tagline: r.tagline, area: r.area, cuisines: r.cuisines,
+    image: r.image || null,
     pureVeg: r.pureVeg, costForTwo: r.costForTwo, fssai: r.fssai,
     ratingAvg: r.ratingCount >= 50 ? r.ratingAvg : null, ratingCount: r.ratingCount,
     isNew: r.ratingCount < 50, deliveryMode: r.deliveryMode,
@@ -318,7 +336,9 @@ function restaurantDetail(req, res, url, id) {
     const d = haversineKm(lat, lng, r.lat, r.lng);
     out.distanceKm = Math.round(d * 10) / 10;
     out.deliveryMinutes = r.baseMinutes + Math.round(d * 6);
-    out.suggestedRiderCharge = suggestedRiderCharge(d);
+    const sug = suggestedRiderCharge(d, r.id);
+    out.suggestedRiderCharge = sug.charge;
+    out.suggestionLearnedFrom = sug.learnedFrom;
   }
   return sendJson(res, 200, out);
 }
@@ -394,6 +414,23 @@ function customerConfirmDelivery(req, res, order) {
   pushStage(order, 'Delivered');
   order.deliveredAt = nowMs();
   if (order.paymentMethod === 'online') order.paymentState = 'Released to restaurant';
+  saveState();
+  return sendJson(res, 200, { ok: true, order: orderForCustomer(order) });
+}
+function customerIncrease(req, res, order) {
+  // While the request is still open, the customer can raise the offered
+  // delivery charge by Rs 5 at a time. The split is recomputed on the new
+  // total and only the change in the customer half is added to his bill.
+  if (order.type !== 'rider' || order.stage !== 'Looking for a rider') {
+    return sendJson(res, 400, { error: 'This request already has a delivery partner, so the charge can no longer be raised.' });
+  }
+  const newTotal = Math.min(300, order.deliveryTotal + 5);
+  if (newTotal === order.deliveryTotal) return sendJson(res, 400, { error: 'The delivery charge is already at the highest allowed, Rs 300.' });
+  const newCustomer = Math.ceil(newTotal / 2);
+  order.grandTotal += newCustomer - order.deliveryCustomer;
+  order.deliveryCustomer = newCustomer;
+  order.deliveryRestaurant = newTotal - newCustomer;
+  order.deliveryTotal = newTotal;
   saveState();
   return sendJson(res, 200, { ok: true, order: orderForCustomer(order) });
 }
@@ -485,12 +522,14 @@ function riderOrderView(o, rider) {
     dropArea: o.address.area || '', dropText: o.address.text,
     customerName: o.customerName, items: o.items, orderValue: o.foodTotal,
     deliveryCharge: o.deliveryTotal, stage: o.stage,
-    hasClip: !!o.clip, amountPaidByRider: o.amountPaidByRider,
+    hasClip: !!o.clip, clipStatus: o.clip ? (o.clip.status || 'pending') : 'none',
+    amountPaidByRider: o.amountPaidByRider,
     paymentState: o.paymentState, createdAt: o.createdAt
   };
 }
 function riderAccept(req, res, order, rider) {
   if (order.stage !== 'Looking for a rider') return sendJson(res, 400, { error: 'Another delivery partner accepted this request first.' });
+  if (order.passedBy.includes(rider.id)) return sendJson(res, 400, { error: 'You passed on this request, so it is no longer open to you.' });
   order.riderId = rider.id;
   order.riderName = rider.name;
   for (const c of order.counters) if (c.state === 'pending') c.state = 'closed';
@@ -522,11 +561,23 @@ function riderClip(req, res, order, rider, body) {
   if (order.riderId !== rider.id || order.stage !== 'Rider accepted') {
     return sendJson(res, 400, { error: 'You can record the live verification only for your accepted request, before pickup.' });
   }
+  if (order.clip && order.clip.status === 'approved') {
+    return sendJson(res, 400, { error: 'Your live verification for this order is already approved by the Check Centre.' });
+  }
   const clip = String(body.clip || '');
   if (!clip.startsWith('data:video/') || clip.length > 12000000) {
     return sendJson(res, 400, { error: 'The live verification clip was not received. Please record it again.' });
   }
-  order.clip = { data: clip, at: nowMs(), durationSec: Number(body.durationSec) || null };
+  order.clip = { data: clip, at: nowMs(), durationSec: Number(body.durationSec) || null, status: 'pending', reviewedAt: null };
+  saveState();
+  return sendJson(res, 200, { ok: true, clipStatus: 'pending' });
+}
+function riderLocation(req, res, order, rider, body) {
+  if (order.riderId !== rider.id) return sendJson(res, 400, { error: 'This request belongs to another delivery partner.' });
+  if (order.stage !== 'Picked up') return sendJson(res, 400, { error: 'Live location is shared only after pickup.' });
+  const lat = Number(body.lat), lng = Number(body.lng);
+  if (!validLatLng(lat, lng)) return sendJson(res, 400, { error: 'That location point is not valid.' });
+  order.riderLat = lat; order.riderLng = lng; order.riderLocAt = nowMs();
   saveState();
   return sendJson(res, 200, { ok: true });
 }
@@ -534,6 +585,8 @@ function riderPickup(req, res, order, rider, body) {
   if (order.riderId !== rider.id) return sendJson(res, 400, { error: 'This request belongs to another delivery partner.' });
   if (order.stage !== 'Rider accepted') return sendJson(res, 400, { error: 'This request is not waiting for pickup.' });
   if (!order.clip) return sendJson(res, 400, { error: 'Pickup is locked until you record the live verification clip for this order.' });
+  if (order.clip.status === 'rejected') return sendJson(res, 400, { error: 'The Check Centre did not approve your last clip. Please record a fresh live clip and wait for approval.' });
+  if (order.clip.status !== 'approved') return sendJson(res, 400, { error: 'Pickup opens once the Check Centre approves your live verification clip. It is still being checked.' });
   const paid = money(body.amountPaid);
   if (!paid || paid <= 0) return sendJson(res, 400, { error: 'Please confirm the amount you paid at the restaurant.' });
   order.amountPaidByRider = paid;
@@ -598,6 +651,7 @@ function adminOrderView(o) {
     customerName: o.customerName, customerMobile: o.customerMobile,
     riderName: o.riderName, amountPaidByRider: o.amountPaidByRider,
     hasClip: !!o.clip, clipAt: o.clip ? o.clip.at : null,
+    clipStatus: o.clip ? (o.clip.status || 'pending') : 'none',
     items: o.items, createdAt: o.createdAt, addressArea: o.address.area || o.address.text
   };
 }
@@ -664,7 +718,7 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 function serveStatic(req, res, url) {
   let p = url.pathname;
   if (p === '/') p = '/index.html';
@@ -732,6 +786,7 @@ async function handle(req, res) {
           if (seg[3] === 'cancel') return customerCancel(req, res, order);
           if (seg[3] === 'confirm-delivery') return customerConfirmDelivery(req, res, order);
           if (seg[3] === 'counter') return customerCounterAnswer(req, res, order, body);
+          if (seg[3] === 'increase') return customerIncrease(req, res, order);
         }
       }
       if (sess.kind === 'rider') {
@@ -753,6 +808,7 @@ async function handle(req, res) {
           if (seg[4] === 'pass') return riderPass(req, res, order, rider);
           if (seg[4] === 'counter') return riderCounter(req, res, order, rider, body);
           if (seg[4] === 'clip') return riderClip(req, res, order, rider, body);
+          if (seg[4] === 'location') return riderLocation(req, res, order, rider, body);
           if (seg[4] === 'pickup') return riderPickup(req, res, order, rider, body);
           if (seg[4] === 'deliver') return riderDeliver(req, res, order, rider, body);
           if (seg[4] === 'drop') return riderDrop(req, res, order, rider);
@@ -786,7 +842,18 @@ async function handle(req, res) {
         if (seg[1] === 'admin' && seg[2] === 'orders' && seg[3] && req.method === 'GET' && seg[4] === 'clip') {
           const order = findOrder(seg[3]);
           if (!order || !order.clip) return sendJson(res, 404, { error: 'No verification clip on this order.' });
-          return sendJson(res, 200, { clip: order.clip.data, at: order.clip.at, riderName: order.riderName });
+          return sendJson(res, 200, { clip: order.clip.data, at: order.clip.at, riderName: order.riderName, clipStatus: order.clip.status || 'pending' });
+        }
+        if (seg[1] === 'admin' && seg[2] === 'orders' && seg[3] && req.method === 'POST' && seg[4] === 'clip-review') {
+          const order = findOrder(seg[3]);
+          if (!order || !order.clip) return sendJson(res, 404, { error: 'No verification clip on this order.' });
+          const decision = String(body.decision || '');
+          if (decision !== 'approved' && decision !== 'rejected') return sendJson(res, 400, { error: 'Decision must be approved or rejected.' });
+          if (order.stage !== 'Rider accepted') return sendJson(res, 400, { error: 'This order has moved past the verification step.' });
+          order.clip.status = decision;
+          order.clip.reviewedAt = nowMs();
+          saveState();
+          return sendJson(res, 200, { ok: true, clipStatus: decision, order: adminOrderView(order) });
         }
         if (p === '/api/admin/pool' && req.method === 'GET') { poolRefresh(); return sendJson(res, 200, { pool: state.settings.pool }); }
         if (p === '/api/admin/pool' && req.method === 'POST') {
