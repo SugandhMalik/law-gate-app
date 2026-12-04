@@ -125,7 +125,9 @@ async function loadOrders() {
       '<div class="bill-row total"><span>Customer total</span><span>Rs ' + o.grandTotal + '</span></div>' +
       '<div class="meta">Payment: ' + (o.paymentMethod === 'online' ? 'Online' : 'Cash on delivery') + ' · State: ' + esc(o.paymentState) + '</div>' +
       (o.riderName ? '<div class="meta">Delivery partner: ' + esc(o.riderName) + (o.amountPaidByRider ? ' · Paid at shop: Rs ' + o.amountPaidByRider : '') + '</div>' : '') +
-      (o.hasClip ? '<div class="mt"><button class="btn btn-ghost btn-small" data-clip="' + o.id + '">View live verification clip</button><div id="clipbox-' + o.id + '"></div></div>' : '') +
+      (o.hasClip ? '<div class="mt"><div class="meta">Live verification clip: <strong>' + esc(o.clipStatus || 'pending') + '</strong></div><button class="btn btn-ghost btn-small" data-clip="' + o.id + '">View live verification clip</button>' +
+        (o.clipStatus === 'pending' && o.stage === 'Rider accepted' ? ' <button class="btn btn-green btn-small" data-clip-approve="' + o.id + '">Approve clip, open pickup</button> <button class="btn btn-danger btn-small" data-clip-reject="' + o.id + '">Reject clip</button>' : '') +
+        '<div id="clipbox-' + o.id + '"></div></div>' : '') +
       (o.type === 'own' && NEXT_STAGE[o.stage] ? '<div class="flex mt"><button class="btn btn-small" data-advance="' + o.id + '" data-stage="' + NEXT_STAGE[o.stage] + '" style="width:auto">Move to ' + NEXT_STAGE[o.stage] + '</button>' +
         (o.stage === 'Placed' ? '<button class="btn btn-danger btn-small" data-decline="' + o.id + '">Decline order</button>' : '') + '</div>' : '') +
       '</div>').join('');
@@ -135,6 +137,14 @@ async function loadOrders() {
     }));
     $('aOrders').querySelectorAll('[data-decline]').forEach(b => b.addEventListener('click', async () => {
       try { await api('/api/admin/orders/' + b.dataset.decline + '/advance', { method: 'POST', body: { stage: 'Declined' } }); loadOrders(); }
+      catch (e) { msg(e.message, 'err'); }
+    }));
+    $('aOrders').querySelectorAll('[data-clip-approve]').forEach(b => b.addEventListener('click', async () => {
+      try { await api('/api/admin/orders/' + b.dataset.clipApprove + '/clip-review', { method: 'POST', body: { decision: 'approved' } }); msg('Clip approved. Pickup is open for the delivery partner.', 'okbox'); loadOrders(); }
+      catch (e) { msg(e.message, 'err'); }
+    }));
+    $('aOrders').querySelectorAll('[data-clip-reject]').forEach(b => b.addEventListener('click', async () => {
+      try { await api('/api/admin/orders/' + b.dataset.clipReject + '/clip-review', { method: 'POST', body: { decision: 'rejected' } }); msg('Clip rejected. The delivery partner must record a fresh clip.', 'okbox'); loadOrders(); }
       catch (e) { msg(e.message, 'err'); }
     }));
     $('aOrders').querySelectorAll('[data-clip]').forEach(b => b.addEventListener('click', async () => {

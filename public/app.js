@@ -36,9 +36,71 @@ function cartTotal() {
   }, 0);
 }
 function show(view) {
-  for (const v of ['homeView', 'restView', 'cartView', 'ordersView']) $(v).classList.toggle('hidden', v !== view);
+  for (const v of ['homeView', 'restView', 'cartView', 'ordersView', 'profileView', 'settingView']) $(v).classList.toggle('hidden', v !== view);
   window.scrollTo(0, 0);
   if (view !== 'ordersView' && ordersTimer) { clearInterval(ordersTimer); ordersTimer = null; }
+  const navFor = { homeView: 'menu', restView: 'menu', cartView: 'menu', ordersView: 'profile', profileView: 'profile', settingView: 'setting' };
+  document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === navFor[view]));
+}
+
+/* ---------- bottom navigation ---------- */
+document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => {
+  const target = b.dataset.nav;
+  if (target === 'location') {
+    show('homeView');
+    const card = $('locCard');
+    if (card) { card.scrollIntoView({ behavior: 'smooth' }); card.style.outline = '2px solid var(--blue)'; setTimeout(() => { card.style.outline = ''; }, 1600); }
+    document.querySelectorAll('[data-nav]').forEach(x => x.classList.toggle('on', x.dataset.nav === 'location'));
+  } else if (target === 'menu') {
+    loadHome();
+  } else if (target === 'profile') {
+    renderProfile();
+  } else if (target === 'setting') {
+    renderSettings();
+  }
+}));
+function renderProfile() {
+  show('profileView');
+  if (!token || !me) {
+    $('profileView').innerHTML = '<div class="card center"><h3>Your profile</h3><p class="note">You are not logged in yet. Log in with your mobile number to see your addresses and offers.</p><button class="btn mt" id="pfLoginBtn">Log in</button></div>';
+    $('pfLoginBtn').addEventListener('click', () => { show('homeView'); $('loginCard').classList.remove('hidden'); window.scrollTo(0, 0); });
+    return;
+  }
+  const c = me.customer;
+  const addrs = (c.addresses || []).map(a => '<div class="bill-row"><span>' + esc(a.label) + '</span><span>' + esc(a.text) + '</span></div>').join('');
+  $('profileView').innerHTML = '<div class="card"><h3>' + esc(c.name) + '</h3>' +
+    '<div class="meta">Mobile: ' + esc(c.mobile) + '</div>' +
+    '<p class="note mt">First order offer: ' + (me.discount && me.discount.ok ? 'Rs 30 off is ready for your first order.' : esc(me.discount ? me.discount.reason : 'Not available right now.')) + '</p></div>' +
+    '<div class="card"><h3>Saved addresses</h3>' + (addrs || '<p class="note">No saved address yet. Your first order address can be saved at checkout.</p>') + '</div>' +
+    '<div class="card"><button class="btn" id="pfOrdersBtn">See my orders</button>' +
+    '<button class="btn btn-danger mt" id="pfLogoutBtn">Log out</button></div>';
+  $('pfOrdersBtn').addEventListener('click', loadOrders);
+  $('pfLogoutBtn').addEventListener('click', () => {
+    token = ''; localStorage.removeItem('kh_token'); me = null;
+    $('loginBtn').textContent = 'Log in';
+    msg('You are logged out.', 'okbox');
+    loadHome();
+  });
+}
+function renderSettings() {
+  show('settingView');
+  $('settingView').innerHTML = '<div class="card"><h3>Setting</h3>' +
+    '<div class="field"><label>Your delivery point</label><select id="setLocSel">' +
+    POINTS.map((p, i) => '<option value="' + i + '"' + (p.label === loc.label ? ' selected' : '') + '>' + esc(p.label) + '</option>').join('') +
+    '</select></div>' +
+    '<p class="note">Restaurants within 3 km of this point are shown to you.</p></div>' +
+    '<div class="card"><h3>More in the app</h3>' +
+    '<p class="note"><a href="/rider">Become a student delivery partner</a></p>' +
+    '<p class="note mt"><a href="/join">Join as a restaurant</a>. Joining and listing are free.</p>' +
+    '<p class="note mt"><a href="/admin">Check Centre</a>, for Sam only.</p></div>' +
+    '<div class="card"><h3>How it works</h3><p class="note">You order from a restaurant near you and pay online. The platform holds your money and releases it only after delivery is confirmed. With a student delivery partner, you set the delivery charge, it is split between you and the restaurant, and the partner gets the full amount after delivering with your code.</p></div>';
+  $('setLocSel').addEventListener('change', () => {
+    loc = POINTS[Number($('setLocSel').value)];
+    localStorage.setItem('kh_loc', JSON.stringify(loc));
+    $('locSelect').value = $('setLocSel').value;
+    $('locLine').textContent = 'Deliver to: ' + loc.label;
+    msg('Your delivery point is now ' + esc(loc.label) + '.', 'okbox');
+  });
 }
 
 /* ---------- location ---------- */
@@ -97,6 +159,7 @@ $('liVerify').addEventListener('click', async () => {
 /* ---------- home and listing ---------- */
 async function loadHome() {
   show('homeView');
+  if (!$('restList').innerHTML) $('restList').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
   try {
     const d = await api('/api/restaurants?lat=' + loc.lat + '&lng=' + loc.lng);
     cards = d.restaurants;
@@ -133,13 +196,14 @@ function renderList() {
   }
   $('restList').innerHTML = list.map(c =>
     '<div class="rest-card" data-rest="' + c.id + '">' +
-    '<div class="rest-head"><div class="rest-name">' + esc(c.name) + ' ' + (c.isNew ? '<span class="tag">New</span>' : '') + '</div>' +
+    (c.image ? '<img class="rest-hero" src="' + esc(c.image) + '" alt="' + esc(c.name) + '" loading="lazy">' : '') +
+    '<div class="rest-body"><div class="rest-head"><div class="rest-name">' + esc(c.name) + ' ' + (c.isNew ? '<span class="tag">New</span>' : '') + '</div>' +
     (c.showRating ? '<span class="rating-pill">' + c.ratingAvg + ' (' + c.ratingCount + ')</span>' : '') + '</div>' +
     '<div class="meta">' + esc(c.tagline) + '</div>' +
     '<div class="meta">' + esc(c.cuisines.join(', ')) + (c.pureVeg ? ' · Pure veg' : '') + '</div>' +
     '<div class="meta">' + c.distanceKm + ' km away · about ' + c.deliveryMinutes + ' min · Rs ' + c.costForTwo + ' for two</div>' +
     '<div class="badge-line"><span class="split-badge">' + esc(c.deliveryBadge) + '. The restaurant pays the other half.</span></div>' +
-    '</div>').join('');
+    '</div></div>').join('');
   document.querySelectorAll('[data-rest]').forEach(el => el.addEventListener('click', () => openRestaurant(el.dataset.rest)));
 }
 $('searchBox').addEventListener('input', renderList);
@@ -166,6 +230,7 @@ function renderRestaurant() {
   const cats = [];
   r.menu.forEach(m => { if (!cats.includes(m.category)) cats.push(m.category); });
   let html = '<button class="btn btn-ghost btn-small" id="backBtn">Back to restaurants</button>' +
+    (r.image ? '<img class="rest-hero" style="border-radius:16px;margin-top:12px" src="' + esc(r.image) + '" alt="' + esc(r.name) + '">' : '') +
     '<div class="card"><div class="rest-head"><div class="rest-name" style="font-size:20px">' + esc(r.name) + ' ' + (r.isNew ? '<span class="tag">New</span>' : '') + '</div>' +
     (r.ratingAvg ? '<span class="rating-pill">' + r.ratingAvg + ' (' + r.ratingCount + ')</span>' : '') + '</div>' +
     '<div class="meta">' + esc(r.tagline) + '</div><div class="meta">' + esc(r.area) + '</div>' +
@@ -173,12 +238,15 @@ function renderRestaurant() {
     '<div class="meta">FSSAI licence: ' + esc(r.fssai) + '</div>' +
     '<p class="note mt"><strong>Prices include GST.</strong> The price you see is the price you pay.</p>' +
     '<div class="badge-line"><span class="split-badge">Delivery Rs 50. You pay Rs 25. The restaurant pays Rs 25.</span></div>' +
-    '<p class="note mt">You can also choose a student delivery partner at checkout and set your own delivery charge.</p></div>';
+    '<p class="note mt">You can also choose a student delivery partner at checkout and set your own delivery charge.</p>' +
+    (r.suggestionLearnedFrom ? '<p class="note mt">The delivery charge suggestion at checkout is learned from ' + r.suggestionLearnedFrom + ' completed partner deliveries from this restaurant.</p>' : '') +
+    '</div>';
   for (const cat of cats) {
     html += '<div class="menu-cat">' + esc(cat) + '</div>';
     for (const m of r.menu.filter(x => x.category === cat)) {
       const q = cart.items[m.id] || 0;
-      html += '<div class="dish"><div><div class="nm"><span class="veg-mark' + (m.veg ? '' : ' nonveg') + '"></span>' + esc(m.name) + '</div><div class="pr">Rs ' + m.price + '</div></div>' +
+      html += '<div class="dish"><div class="dish-info"><div class="nm"><span class="veg-mark' + (m.veg ? '' : ' nonveg') + '"></span>' + esc(m.name) + '</div><div class="pr">Rs ' + m.price + '</div></div>' +
+        (m.img ? '<img class="dish-img" src="' + esc(m.img) + '" alt="' + esc(m.name) + '" loading="lazy">' : '') +
         '<div class="stepper"><button data-dec="' + m.id + '">−</button><span class="qty">' + q + '</span><button data-inc="' + m.id + '">+</button></div></div>';
     }
   }
@@ -354,7 +422,10 @@ function orderHtml(o) {
     stepsHtml(o);
   if (o.type === 'rider' && o.stage !== 'Delivered' && o.stage !== 'Cancelled') {
     if (o.stage === 'Looking for a rider') {
-      html += '<p class="note">Your request is open to student delivery partners near the restaurant. The first one who accepts takes it.</p>';
+      html += '<p class="note">Your request is open to student delivery partners near the restaurant. The first one who accepts takes it.</p>' +
+        '<div class="loc-live"><div class="small">Time waiting for a delivery partner</div><div class="wait-timer" data-waiting="' + o.createdAt + '">0:00</div>' +
+        '<div class="warn-box hidden" data-suggest="' + o.id + '" data-created="' + o.createdAt + '"><strong>No delivery partner has accepted in this minute.</strong> Raising the delivery charge by Rs 5 often gets a faster acceptance. The new charge would be Rs ' + (o.deliveryTotal + 5) + ', split between you and the restaurant, and the partner gets the full Rs ' + (o.deliveryTotal + 5) + '.' +
+        '<div class="flex mt"><button class="btn btn-green btn-small" data-increase="' + o.id + '">Raise my charge by Rs 5</button></div></div></div>';
       for (const c of o.counters) {
         html += '<div class="warn-box"><strong>Counter offer.</strong> ' + esc(c.riderName) + ' asks for a delivery charge of Rs ' + c.charge + ' instead of Rs ' + o.deliveryTotal + '. The charge is split between you and the restaurant, and the delivery partner gets the full Rs ' + c.charge + '. This offer closes in <span class="countdown" data-exp="' + c.expiresAt + '"></span> seconds. If you accept, only this delivery partner gets your order, at Rs ' + c.charge + '.' +
           '<div class="flex mt"><button class="btn btn-green btn-small" data-counter-accept="' + c.id + '" data-order="' + o.id + '">Accept at Rs ' + c.charge + '</button>' +
@@ -362,6 +433,15 @@ function orderHtml(o) {
       }
     }
     if (o.riderName) html += '<p class="note">Your delivery partner is <strong>' + esc(o.riderName) + '</strong>.</p>';
+    if (o.stage === 'Picked up') {
+      if (o.riderLat != null && o.riderLng != null) {
+        const km = havKm(o.riderLat, o.riderLng, o.dropLat, o.dropLng);
+        const age = o.riderLocAt ? Math.max(0, Math.round((Date.now() - o.riderLocAt) / 1000)) : null;
+        html += '<div class="loc-live"><strong>Live location.</strong> Your delivery partner is about ' + km + ' km from your drop point' + (age != null ? ', updated ' + age + ' seconds ago' : '') + '. He is on the way with your food.</div>';
+      } else {
+        html += '<p class="note">Your delivery partner has picked up your order. His live location will appear here as soon as he starts sharing it.</p>';
+      }
+    }
     if (o.stage === 'Rider accepted' || o.stage === 'Picked up') {
       html += '<div class="code-box"><div class="small">Show this delivery code to your delivery partner</div><div class="code">' + o.deliveryCode + '</div><div class="small">He enters this code to complete your delivery.</div></div>';
     }
@@ -381,7 +461,34 @@ function orderHtml(o) {
   html += '</div>';
   return html;
 }
+function havKm(lat1, lng1, lat2, lng2) {
+  const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+const suggestSeen = {};
+/* waiting timers and the one minute raise suggestion cycle */
+setInterval(() => {
+  document.querySelectorAll('[data-waiting]').forEach(el => {
+    const secs = Math.max(0, Math.floor((Date.now() - Number(el.dataset.waiting)) / 1000));
+    el.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  });
+  document.querySelectorAll('[data-suggest]').forEach(el => {
+    const cycle = Math.floor((Date.now() - Number(el.dataset.created)) / 60000);
+    const showIt = cycle >= 1 && cycle > (suggestSeen[el.dataset.suggest] || 0);
+    el.classList.toggle('hidden', !showIt);
+  });
+}, 1000);
 function wireOrderButtons(orders) {
+  document.querySelectorAll('[data-increase]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.increase;
+    suggestSeen[id] = Math.floor((Date.now() - Number(b.closest('[data-suggest]').dataset.created)) / 60000);
+    try {
+      const d = await api('/api/orders/' + id + '/increase', { method: 'POST', body: {} });
+      msg('Your delivery charge is now Rs ' + d.order.deliveryTotal + '. Your share is Rs ' + d.order.deliveryCustomer + '.', 'okbox');
+      loadOrders();
+    } catch (e) { msg(e.message, 'err'); }
+  }));
   document.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
     try { await api('/api/orders/' + b.dataset.cancel + '/cancel', { method: 'POST', body: {} }); msg('Order cancelled. Your held money is released back.', 'okbox'); loadOrders(); }
     catch (e) { msg(e.message, 'err'); }

@@ -85,7 +85,10 @@ function showMain() {
   $('helloLine').textContent = 'Hello, ' + (rider ? rider.name : '');
   loadRequests();
   if (requestsTimer) clearInterval(requestsTimer);
-  requestsTimer = setInterval(() => { if (!$('reqView').classList.contains('hidden')) loadRequests(true); }, 5000);
+  requestsTimer = setInterval(() => {
+    if (!$('reqView').classList.contains('hidden')) loadRequests(true);
+    if (!$('mineView').classList.contains('hidden')) loadMine();
+  }, 5000);
 }
 
 /* ---------- tabs ---------- */
@@ -193,21 +196,32 @@ function mineCard(o) {
     '<div class="bill-row"><span>Order value</span><span>Rs ' + o.orderValue + '</span></div>' +
     '<div class="bill-row"><span>Your delivery charge</span><span>Rs ' + o.deliveryCharge + '</span></div>';
   if (o.stage === 'Rider accepted') {
-    const cs = clipState[o.id] || {};
-    const hasClip = o.hasClip || cs.uploaded;
-    html += '<div class="warn-box"><strong>Pickup is locked by live verification.</strong> Record a fresh live clip of 3 to 4 seconds here at the shop. Only then can you confirm the amount you paid and pick up.</div>' +
-      '<video id="clipVideo-' + o.id + '" class="cam hidden" autoplay playsinline muted></video>' +
-      '<video id="clipPrev-' + o.id + '" class="cam hidden" controls playsinline></video>' +
-      '<div class="flex mt"><button class="btn btn-ghost btn-small" data-clip-cam="' + o.id + '">Start camera</button>' +
-      '<button class="btn btn-small hidden" data-clip-rec="' + o.id + '" style="width:auto">Record live clip</button>' +
-      '<span class="countdown" id="clipTime-' + o.id + '"></span></div>' +
-      '<p class="note mt" id="clipNote-' + o.id + '">' + (hasClip ? 'Live verification clip recorded for this order.' : 'No clip recorded yet for this order.') + '</p>' +
-      '<div class="field"><label>Amount you paid at the shop, in rupees</label><input type="number" id="paid-' + o.id + '" value="' + o.orderValue + '" min="1"></div>' +
-      '<button class="btn btn-green" data-pickup="' + o.id + '"' + (hasClip ? '' : ' disabled') + '>Confirm amount and mark picked up</button>' +
+    const status = o.clipStatus || 'none';
+    if (status === 'approved') {
+      html += '<div class="okbox"><strong>Live verification approved by the Check Centre.</strong> You can confirm the amount you paid and pick up now.</div>';
+    } else if (status === 'pending') {
+      html += '<div class="warn-box"><strong>Your live clip is with the Check Centre.</strong> A person there checks it against your enrolment photo. Pickup opens as soon as it is approved. This page refreshes on its own.</div>';
+    } else {
+      if (status === 'rejected') {
+        html += '<div class="warn-box"><strong>The Check Centre did not approve your last clip.</strong> Please record a fresh live clip of 3 to 4 seconds, facing the camera in good light.</div>';
+      } else {
+        html += '<div class="warn-box"><strong>Pickup is locked by live verification.</strong> Record a fresh live clip of 3 to 4 seconds here at the shop. The Check Centre then checks it, and only after approval can you pick up.</div>';
+      }
+      html += '<video id="clipVideo-' + o.id + '" class="cam hidden" autoplay playsinline muted></video>' +
+        '<video id="clipPrev-' + o.id + '" class="cam hidden" controls playsinline></video>' +
+        '<div class="flex mt"><button class="btn btn-ghost btn-small" data-clip-cam="' + o.id + '">Start camera</button>' +
+        '<button class="btn btn-small hidden" data-clip-rec="' + o.id + '" style="width:auto">Record live clip</button>' +
+        '<span class="countdown" id="clipTime-' + o.id + '"></span></div>' +
+        '<p class="note mt" id="clipNote-' + o.id + '">No clip recorded yet for this order.</p>';
+    }
+    html += '<div class="field"><label>Amount you paid at the shop, in rupees</label><input type="number" id="paid-' + o.id + '" value="' + o.orderValue + '" min="1"></div>' +
+      '<button class="btn btn-green" data-pickup="' + o.id + '"' + (status === 'approved' ? '' : ' disabled') + '>Confirm amount and mark picked up</button>' +
       '<button class="btn btn-danger mt" data-drop="' + o.id + '">Drop this request</button>';
   }
   if (o.stage === 'Picked up') {
     html += '<p class="note">Amount paid by you at the shop: Rs ' + o.amountPaidByRider + '. On delivery, ask the customer for the delivery code shown on his screen and enter it here.</p>' +
+      '<div class="loc-live"><strong>Live location.</strong> <span id="locState-' + o.id + '">' + (shareTimers[o.id] ? 'Your live location is being shared with the customer until delivery.' : 'Your location is not being shared right now.') + '</span>' +
+      '<div class="flex mt"><button class="btn btn-small" data-shareloc="' + o.id + '" style="width:auto">' + (shareTimers[o.id] ? 'Stop sharing my live location' : 'Start sharing my live location') + '</button></div></div>' +
       '<div class="field"><label>Delivery code from the customer</label><input type="tel" maxlength="4" id="code-' + o.id + '" placeholder="4 digit code"></div>' +
       '<button class="btn btn-green" data-deliver="' + o.id + '">Enter code and complete delivery</button>';
   }
@@ -216,6 +230,33 @@ function mineCard(o) {
   }
   html += '</div>';
   return html;
+}
+const shareTimers = {};
+async function pushLocation(orderId) {
+  const send = (lat, lng) => api('/api/rider/orders/' + orderId + '/location', { method: 'POST', body: { lat, lng } }).catch(() => {});
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => send(pos.coords.latitude, pos.coords.longitude),
+      () => send(rloc.lat, rloc.lng),
+      { timeout: 6000 }
+    );
+  } else {
+    await send(rloc.lat, rloc.lng);
+  }
+}
+function toggleShareLoc(orderId, btn) {
+  const stateEl = $('locState-' + orderId);
+  if (shareTimers[orderId]) {
+    clearInterval(shareTimers[orderId]);
+    delete shareTimers[orderId];
+    if (stateEl) stateEl.textContent = 'Your location is not being shared right now.';
+    if (btn) btn.textContent = 'Start sharing my live location';
+    return;
+  }
+  pushLocation(orderId);
+  shareTimers[orderId] = setInterval(() => pushLocation(orderId), 8000);
+  if (stateEl) stateEl.textContent = 'Your live location is being shared with the customer until delivery.';
+  if (btn) btn.textContent = 'Stop sharing my live location';
 }
 let recorder = null, recordChunks = [], recordStart = 0, recordOrderId = null, recordTimer = null;
 function wireMineButtons() {
@@ -244,6 +285,7 @@ function wireMineButtons() {
       loadMine();
     } catch (e) { msg(e.message, 'err'); }
   }));
+  document.querySelectorAll('[data-shareloc]').forEach(b => b.addEventListener('click', () => toggleShareLoc(b.dataset.shareloc, b)));
   document.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.drop;
     try {
@@ -280,9 +322,8 @@ async function toggleRecord(orderId) {
     try {
       await api('/api/rider/orders/' + recordOrderId + '/clip', { method: 'POST', body: { clip: dataUrl, durationSec: Math.round(dur * 10) / 10 } });
       clipState[recordOrderId] = { uploaded: true };
-      $('clipNote-' + recordOrderId).textContent = 'Live verification clip saved for this order. Pickup is now open.';
-      const pk = document.querySelector('[data-pickup="' + recordOrderId + '"]');
-      if (pk) pk.disabled = false;
+      msg('Live clip sent. The Check Centre will check it, and pickup opens once it is approved.', 'okbox');
+      loadMine();
     } catch (e) { msg(e.message, 'err'); }
   };
   recorder.start(250);
