@@ -19,6 +19,17 @@ const MIN_CHARGE = 15;
 const MAX_CHARGE = 300;
 const WINDOW_SECONDS = parseInt(process.env.JUSTEAT_WINDOW_SECONDS || '60', 10);
 const RELEASE_SECONDS = parseInt(process.env.JUSTEAT_RELEASE_SECONDS || '120', 10);
+/* After a rider accepts, the customer has this long to pay the
+   complete money into the app before the rider is freed and the
+   request goes back to broadcast. Sam set it to 3 minutes. */
+const PAY_WINDOW_SECONDS = parseInt(process.env.JUSTEAT_PAY_SECONDS || '180', 10);
+/* Razorpay TEST mode keys come from the environment only. The secret
+   is never hardcoded, never logged and never sent to a client. When
+   either key is missing the app runs its built in payment simulation
+   instead, so the whole flow can be tested end to end. */
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
+const PAYMENT_MODE = (RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET) ? 'razorpay' : 'simulation';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 /* Photos arrive as data URLs from the phone camera. Cap the stored string
@@ -223,6 +234,110 @@ function suggestedCharge(shop, pointName, state) {
   return { suggested: Math.min(MAX_CHARGE, Math.max(MIN_CHARGE, byDistance)), basis: 'distance', samples: stats ? stats.charges.length : 0 };
 }
 
+/* Main gate pickup charge. The system sets it, the customer does not:
+   a base by item size (Small Rs 15, Medium Rs 25, Large Rs 40) plus
+   Rs 10 per kilometre of real gate to drop distance. The parts are
+   kept on the order so the customer can see how the charge was set. */
+const GATE_SIZES = ['small', 'medium', 'large'];
+const GATE_SIZE_BASE = { small: 15, medium: 25, large: 40 };
+const GATE_PER_KM = 10;
+const GATE_FRAGILE_FEE = 10;
+function gateChargeFor(dropPoint, size, fragile) {
+  const gate = pointByName('Campus Main Gate');
+  const drop = pointByName(dropPoint);
+  const sizeBase = GATE_SIZE_BASE[size] || GATE_SIZE_BASE.small;
+  const fragileFee = fragile ? GATE_FRAGILE_FEE : 0;
+  if (!gate || !drop) return { sizeBase, distanceKm: 0, distancePart: 0, fragileFee, total: sizeBase + fragileFee };
+  const g = toLatLng(gate.x, gate.y);
+  const d = toLatLng(drop.x, drop.y);
+  const distanceKm = Math.round(haversineM(g.lat, g.lng, d.lat, d.lng) / 10) / 100;
+  const distancePart = Math.round(distanceKm * GATE_PER_KM);
+  const total = Math.min(MAX_CHARGE, Math.max(MIN_CHARGE, sizeBase + distancePart + fragileFee));
+  return { sizeBase, distanceKm, distancePart, fragileFee, total };
+}
+
+/* A rider's ratings live on his delivered orders. The average is
+   only shown once he has at least 3 ratings. */
+function riderRatingSummary(riderId) {
+  let count = 0;
+  let sum = 0;
+  for (const o of state.orders) {
+    if (o.riderId === riderId && typeof o.riderRating === 'number') { count++; sum += o.riderRating; }
+  }
+  return { count, average: count ? Math.round((sum / count) * 10) / 10 : null };
+}
+
+/* Create an order on Razorpay for a payment the customer is about to
+   make. Amounts go over in paise. Only called in razorpay mode. */
+function createRazorpayOrder(amountRupees, receipt) {
+  const https = require('https');
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ amount: Math.round(amountRupees * 100), currency: 'INR', receipt: String(receipt).slice(0, 40), payment_capture: 1 });
+    const auth = Buffer.from(RAZORPAY_KEY_ID + ':' + RAZORPAY_KEY_SECRET).toString('base64');
+    const req = https.request({
+      hostname: 'api.razorpay.com', path: '/v1/orders', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth, 'Content-Length': Buffer.byteLength(payload) },
+    }, (resp) => {
+      let data = '';
+      resp.on('data', (c) => { data += c; });
+      resp.on('end', () => {
+        try {
+          const parsed = JSON.parse(data);
+          if (resp.statusCode >= 200 && resp.statusCode < 300 && parsed.id) resolve(parsed);
+          else reject(new Error('Razorpay could not create the payment'));
+        } catch (e) { reject(new Error('Razorpay could not create the payment')); }
+      });
+    });
+    req.on('error', () => reject(new Error('Razorpay could not be reached')));
+    req.write(payload);
+    req.end();
+  });
+}
+
+/* The signature Razorpay sends back is an HMAC of the razorpay order
+   id and the payment id, keyed with the secret. */
+function razorpaySignatureOk(orderId, paymentId, signature) {
+  if (!orderId || !paymentId || !signature) return false;
+  const expected = crypto.createHmac('sha256', RAZORPAY_KEY_SECRET).update(orderId + '|' + paymentId).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(signature)));
+  } catch (e) { return false; }
+}
+
+/* The customer payment has landed. For a normal order the rider
+   may go and buy now. For a gate parcel, which is paid before the
+   rider search runs, the request only starts broadcasting now. */
+function applyPayment(order) {
+  order.paidAt = Date.now();
+  if (order.status === 'awaiting_prepay') {
+    order.status = 'broadcast';
+    order.roundStartedAt = Date.now();
+    pushNotification('gate', 'New main gate pickup for ' + order.dropPoint, order.id);
+  } else {
+    order.status = 'accepted';
+  }
+  order.payDeadlineAt = null;
+}
+
+/* The customer accepted and paid the Ask more difference at the
+   gate: the higher charge becomes the final charge. */
+function applyAskMorePaid(order) {
+  order.deliveryCharge = order.askMore.newCharge;
+  order.paidAmount += order.askMore.extra;
+  order.actualSize = order.askMore.actualSize;
+  order.chargeBreakdown = gateChargeFor(order.dropPoint, order.askMore.actualSize, order.fragile);
+  order.askMore.status = 'paid';
+  order.askMore.paidAt = Date.now();
+}
+
+/* One step up or down the size ladder, clamped at both ends. Used
+   when the rider records the actual parcel size at the gate. */
+function shiftSize(size, dir) {
+  const i = GATE_SIZES.indexOf(size);
+  const d = dir === 'up' ? 1 : dir === 'down' ? -1 : 0;
+  return GATE_SIZES[Math.min(GATE_SIZES.length - 1, Math.max(0, i + d))];
+}
+
 /* ---------------- State ---------------- */
 
 /* Check Centre settings. The main gate pickup hours, the drop deadline
@@ -271,6 +386,16 @@ for (const u of state.users) {
 }
 for (const r of state.riders) {
   if (!Array.isArray(r.pushSubscriptions)) r.pushSubscriptions = [];
+}
+/* Redesign 4 fields on orders saved by older builds. */
+for (const o of state.orders) {
+  if (!Array.isArray(o.issues)) o.issues = [];
+  if (o.payDeadlineAt === undefined) o.payDeadlineAt = null;
+  if (o.paidAt === undefined) o.paidAt = null;
+  if (o.reachedAt === undefined) o.reachedAt = null;
+  if (o.riderRating === undefined) o.riderRating = null;
+  if (o.actualSize === undefined) o.actualSize = null;
+  if (!Array.isArray(o.gateDeclines)) o.gateDeclines = [];
 }
 if (!state.seq.notif) state.seq.notif = 0;
 
@@ -349,6 +474,22 @@ function refreshStates() {
       if (s) { s.status = 'payable'; s.releasedAt = now; }
       changed = true;
     }
+    /* The payment window after acceptance. If the customer has not
+       paid the complete money inside it, the rider is freed and the
+       request returns to broadcast for other riders. The rider who
+       waited is passed over for this request, so the same window
+       cannot simply restart with him. */
+    if (order.status === 'awaiting_payment' && order.payDeadlineAt && now > order.payDeadlineAt) {
+      if (order.riderId && !order.passedBy.includes(order.riderId)) order.passedBy.push(order.riderId);
+      order.riderId = null;
+      order.status = 'broadcast';
+      order.acceptedAt = null;
+      order.payDeadlineAt = null;
+      order.paidAt = null;
+      order.roundStartedAt = now;
+      order.counters.forEach((c) => { if (c.status === 'pending') c.status = 'void'; });
+      changed = true;
+    }
   }
   if (changed) save();
 }
@@ -407,6 +548,31 @@ function publicOrder(order, viewer) {
     roundStartedAt: order.roundStartedAt,
     windowSeconds: WINDOW_SECONDS,
     releaseSeconds: RELEASE_SECONDS,
+    /* The payment window after acceptance, and how payments run:
+       razorpay when the keys are set on the server, the built in
+       simulation when they are not. Only the public key id is ever
+       exposed, never the secret. */
+    paySeconds: PAY_WINDOW_SECONDS,
+    payDeadlineAt: order.payDeadlineAt || null,
+    paidAt: order.paidAt || null,
+    paymentMode: PAYMENT_MODE,
+    razorpayKeyId: PAYMENT_MODE === 'razorpay' ? RAZORPAY_KEY_ID : null,
+    /* Gate pickup item facts. The charge is fixed at acceptance from
+       the declared size, the distance and the fragile fee, and it
+       never changes afterwards. The rider records the actual size
+       at the gate for the record only. */
+    itemType: order.itemType || null,
+    declaredSize: order.declaredSize || null,
+    actualSize: order.actualSize || null,
+    size: order.size || null,
+    fragile: !!order.fragile,
+    chargeBreakdown: order.chargeBreakdown || null,
+    gateDeclines: order.gateDeclines || [],
+    askMore: order.askMore || null,
+    effortFee: order.effortFee || 0,
+    reachedAt: order.reachedAt || null,
+    issues: order.issues || [],
+    riderRating: typeof order.riderRating === 'number' ? order.riderRating : null,
     customerName: order.customerName,
     /* Drop deadline, late deduction and the 500 metre circle. The
        deduction is live while the rider is on the way and final once
@@ -429,6 +595,9 @@ function publicOrder(order, viewer) {
     const rider = state.riders.find((r) => r.id === order.riderId) || state.users.find((u) => u.id === order.riderId);
     out.riderId = order.riderId;
     out.riderName = rider ? rider.name : '';
+    const summary = riderRatingSummary(order.riderId);
+    out.riderRatingCount = summary.count;
+    out.riderRatingAvg = summary.count >= 3 ? summary.average : null;
     out.acceptedAt = order.acceptedAt || null;
     out.pickedAt = order.pickedAt || null;
     out.deliveredAt = order.deliveredAt || null;
@@ -447,13 +616,26 @@ function publicOrder(order, viewer) {
   return out;
 }
 
+/* Locking an order no longer completes the acceptance. The order
+   waits for the customer's payment, and only a paid order can be
+   picked up. If the window runs out unpaid, refreshStates frees
+   the rider and the request broadcasts again. */
 function lockOrder(order, rider, charge) {
   order.riderId = rider.id;
   order.deliveryCharge = charge;
   order.paidAmount = order.foodTotal + charge;
-  order.status = 'accepted';
   order.acceptedAt = Date.now();
   order.counters.forEach((c) => { if (c.status === 'pending') c.status = 'void'; });
+  if (order.paidAt) {
+    /* The money is already held from an earlier acceptance (a gate
+       rider declined at the gate and the request broadcast again).
+       The new rider starts at once, with no second payment. */
+    order.status = 'accepted';
+    order.payDeadlineAt = null;
+  } else {
+    order.status = 'awaiting_payment';
+    order.payDeadlineAt = Date.now() + PAY_WINDOW_SECONDS * 1000;
+  }
 }
 
 /* ---------------- API ---------------- */
@@ -492,6 +674,17 @@ async function api(req, res, url) {
     const point = url.searchParams.get('point') || POINTS[0].name;
     if (!shop) return sendJson(res, 400, { error: 'Shop not found' });
     return sendJson(res, 200, suggestedCharge(shop, point, state));
+  }
+  /* The gate pickup charge preview: the system set charge for a
+     hostel, a size and the fragile choice, with every part shown. */
+  if (method === 'GET' && url.pathname === '/api/gate-charge') {
+    const place = pointByName(url.searchParams.get('dropPoint') || '');
+    if (!place || place.type !== 'hostel') return sendJson(res, 400, { error: 'Main gate pickup delivers only to a hostel. Please choose your hostel as the delivery point' });
+    const size = String(url.searchParams.get('size') || 'small');
+    if (!GATE_SIZES.includes(size)) return sendJson(res, 400, { error: 'Please choose a size: small, medium or large' });
+    const fragile = url.searchParams.get('fragile') === '1';
+    const c = gateChargeFor(place.name, size, fragile);
+    return sendJson(res, 200, { size, sizeBase: c.sizeBase, distanceKm: c.distanceKm, distancePart: c.distancePart, fragileFee: c.fragileFee, charge: c.total });
   }
 
   /* Code login, shared by customers and riders */
@@ -673,6 +866,11 @@ async function api(req, res, url) {
         dropDistanceM: null,
         codeAskedAt: null,
         handoverCode: null,
+        payDeadlineAt: null,
+        paidAt: null,
+        reachedAt: null,
+        issues: [],
+        riderRating: null,
         createdAt: Date.now(),
         roundStartedAt: Date.now(),
       };
@@ -696,15 +894,33 @@ async function api(req, res, url) {
       if (!gateIsOpen()) {
         return sendJson(res, 400, { error: 'Main gate pickup is closed right now. It opens at ' + fmtTime12(state.settings.gateOpen) + ' and closes at ' + fmtTime12(state.settings.gateClose) });
       }
-      const charge = parseInt(body.deliveryCharge, 10);
-      if (!Number.isFinite(charge) || charge < MIN_CHARGE || charge > MAX_CHARGE) {
-        return sendJson(res, 400, { error: 'Please set a delivery charge between Rs ' + MIN_CHARGE + ' and Rs ' + MAX_CHARGE });
-      }
+      /* The customer declares what is arriving: food or a parcel, the
+         expected size, and whether it is fragile. The system sets the
+         charge from the declared size and the gate to hostel
+         distance, plus a small fragile care fee when marked. The
+         charge is fixed from here on and never changes, whatever
+         size the parcel turns out to be at the gate. */
+      const itemType = body.itemType === 'parcel' ? 'parcel' : body.itemType === undefined || body.itemType === 'food' ? 'food' : null;
+      if (!itemType) return sendJson(res, 400, { error: 'Please choose what is arriving: food or a parcel' });
+      const size = body.size === undefined ? 'small' : String(body.size);
+      if (!GATE_SIZES.includes(size)) return sendJson(res, 400, { error: 'Please choose a size: small, medium or large' });
+      const fragile = body.fragile === true;
+      const breakdown = gateChargeFor(place.name, size, fragile);
+      const charge = breakdown.total;
       const ll = toLatLng(place.x, place.y);
       const order = {
         id: 'o' + (++state.seq.order),
         number: 'JE' + (1000 + state.seq.order),
         kind: 'gate',
+        itemType,
+        declaredSize: size,
+        actualSize: null,
+        size,
+        fragile,
+        chargeBreakdown: breakdown,
+        gateDeclines: [],
+        askMore: null,
+        effortFee: 0,
         note: String(body.note || '').trim().slice(0, 140),
         customerId: me.id, customerName: me.name, customerMobile: me.mobile,
         shopId: null, shopName: 'Main Gate Pickup',
@@ -715,7 +931,10 @@ async function api(req, res, url) {
         dropType: 'hostel',
         dropLat: ll.lat,
         dropLng: ll.lng,
-        status: 'broadcast',
+        /* A parcel is paid before the rider search runs: it waits in
+           awaiting_prepay until the expected amount is in. Food
+           broadcasts at once and follows the pay after accept flow. */
+        status: itemType === 'parcel' ? 'awaiting_prepay' : 'broadcast',
         riderId: null,
         passedBy: [],
         counters: [],
@@ -732,11 +951,16 @@ async function api(req, res, url) {
         dropDistanceM: null,
         codeAskedAt: null,
         handoverCode: null,
+        payDeadlineAt: null,
+        paidAt: null,
+        reachedAt: null,
+        issues: [],
+        riderRating: null,
         createdAt: Date.now(),
         roundStartedAt: Date.now(),
       };
       state.orders.push(order);
-      pushNotification('gate', 'New main gate pickup for ' + order.dropPoint, order.id);
+      if (itemType === 'food') pushNotification('gate', 'New main gate pickup for ' + order.dropPoint, order.id);
       save();
       return sendJson(res, 200, { order: publicOrder(order, session) });
     }
@@ -753,19 +977,119 @@ async function api(req, res, url) {
       return sendJson(res, 200, { order: publicOrder(order, session) });
     }
 
-    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|accept-counter|not-received|send-code)$/);
+    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|accept-counter|not-received|send-code|pay|rate|payment-order|payment-verify|ask-more-pay|ask-more-refuse)$/);
     if (method === 'POST' && actionMatch) {
       const order = state.orders.find((o) => o.id === actionMatch[1] && o.customerId === me.id);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
       const action = actionMatch[2];
       if (action === 'cancel') {
-        if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'A rider has accepted this order. It cannot be cancelled now and no refund is given after acceptance' });
+        if (order.status !== 'broadcast' && order.status !== 'awaiting_payment' && order.status !== 'awaiting_prepay') return sendJson(res, 400, { error: 'A rider has accepted this order. It cannot be cancelled now and no refund is given after acceptance' });
+        const wasUnpaidParcel = order.status === 'awaiting_prepay';
         order.status = 'cancelled';
         order.cancelledAt = Date.now();
-        order.refundAmount = order.paidAmount;
+        /* Nothing was paid on an unpaid parcel request, so nothing
+           is refunded there. Everywhere else the full amount the
+           order carries comes back, as before. */
+        order.refundAmount = wasUnpaidParcel ? 0 : order.paidAmount;
+        order.payDeadlineAt = null;
         order.counters.forEach((c) => { if (c.status === 'pending') c.status = 'void'; });
         save();
         return sendJson(res, 200, { order: publicOrder(order, session), refundAmount: order.refundAmount });
+      }
+      if (action === 'pay') {
+        /* The simulation payment step, used when no Razorpay keys are
+           set. A failed payment changes nothing: the rider keeps
+           waiting and the 3 minute window keeps running. A paid
+           order unlocks the rider at once. In razorpay mode the
+           client uses payment-order and payment-verify instead. A
+           gate parcel also pays here, before its rider search. */
+        if (PAYMENT_MODE === 'razorpay') return sendJson(res, 400, { error: 'Please complete this payment in the Razorpay window' });
+        if (order.status !== 'awaiting_payment' && order.status !== 'awaiting_prepay') return sendJson(res, 400, { error: 'This order is not waiting for payment' });
+        if (body.outcome === 'failure') return sendJson(res, 400, { error: 'Payment failed. Your rider is still waiting and the payment window is still open. Please try again.' });
+        applyPayment(order);
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'payment-order') {
+        if (PAYMENT_MODE !== 'razorpay') return sendJson(res, 400, { error: 'Razorpay is not connected. The simulation payment is used instead' });
+        const forAskMore = body.purpose === 'ask-more';
+        if (forAskMore) {
+          if (!order.askMore || order.askMore.status !== 'pending') return sendJson(res, 400, { error: 'There is no extra payment waiting on this order' });
+          try {
+            const rz = await createRazorpayOrder(order.askMore.extra, order.number + 'X');
+            order.askMore.paymentRef = rz.id;
+            save();
+            return sendJson(res, 200, { keyId: RAZORPAY_KEY_ID, razorpayOrderId: rz.id, amount: order.askMore.extra, currency: 'INR' });
+          } catch (e) {
+            return sendJson(res, 400, { error: e.message || 'Razorpay could not create the payment' });
+          }
+        }
+        if (order.status !== 'awaiting_payment' && order.status !== 'awaiting_prepay') return sendJson(res, 400, { error: 'This order is not waiting for payment' });
+        try {
+          const rz = await createRazorpayOrder(order.paidAmount, order.number);
+          order.paymentRef = rz.id;
+          save();
+          return sendJson(res, 200, { keyId: RAZORPAY_KEY_ID, razorpayOrderId: rz.id, amount: order.paidAmount, currency: 'INR' });
+        } catch (e) {
+          return sendJson(res, 400, { error: e.message || 'Razorpay could not create the payment' });
+        }
+      }
+      if (action === 'payment-verify') {
+        if (PAYMENT_MODE !== 'razorpay') return sendJson(res, 400, { error: 'Razorpay is not connected. The simulation payment is used instead' });
+        const forAskMore = body.purpose === 'ask-more';
+        if (forAskMore && (!order.askMore || order.askMore.status !== 'pending')) return sendJson(res, 400, { error: 'There is no extra payment waiting on this order' });
+        if (!forAskMore && order.status !== 'awaiting_payment' && order.status !== 'awaiting_prepay') return sendJson(res, 400, { error: 'This order is not waiting for payment' });
+        if (!razorpaySignatureOk(String(body.razorpayOrderId || ''), String(body.razorpayPaymentId || ''), String(body.signature || ''))) {
+          return sendJson(res, 400, { error: 'Payment could not be verified. Your rider is still waiting and the payment window is still open. Please try again.' });
+        }
+        if (forAskMore) applyAskMorePaid(order); else applyPayment(order);
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'ask-more-pay') {
+        /* The simulation step for the Ask more difference at the
+           gate. Failure keeps the rider waiting at the gate. */
+        if (PAYMENT_MODE === 'razorpay') return sendJson(res, 400, { error: 'Please complete this payment in the Razorpay window' });
+        if (!order.askMore || order.askMore.status !== 'pending') return sendJson(res, 400, { error: 'There is no extra payment waiting on this order' });
+        if (body.outcome === 'failure') return sendJson(res, 400, { error: 'Payment failed. Your rider is still waiting at the gate. Please try again.' });
+        applyAskMorePaid(order);
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'ask-more-refuse') {
+        /* The customer will not pay the difference for a bigger
+           parcel. The order closes here: he is refunded what he
+           paid minus Rs 5, and the Rs 5 is the rider effort fee for
+           travelling to the gate, payable to the rider at once. */
+        if (!order.askMore || order.askMore.status !== 'pending') return sendJson(res, 400, { error: 'There is no extra payment waiting on this order' });
+        order.askMore.status = 'refused';
+        order.effortFee = 5;
+        order.refundAmount = order.paidAmount - 5;
+        order.status = 'cancelled';
+        order.cancelledAt = Date.now();
+        if (order.riderId) {
+          const rider = state.riders.find((r) => r.id === order.riderId) || state.users.find((u) => u.id === order.riderId);
+          state.settlements.push({
+            id: 's' + (++state.seq.settlement),
+            riderId: order.riderId, riderName: rider ? rider.name : '',
+            orderId: order.id, orderNumber: order.number,
+            fronted: 0, deliveryCharge: 5, deduction: 0, total: 5,
+            status: 'payable', kind: 'effort', createdAt: Date.now(),
+            releaseAt: Date.now(), releasedAt: Date.now(), settledAt: null, refundedAt: null, disputeResolution: null,
+          });
+        }
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session), refundAmount: order.refundAmount });
+      }
+      if (action === 'rate') {
+        if (order.status !== 'confirming' && order.status !== 'delivered') return sendJson(res, 400, { error: 'You can rate your rider once the delivery is complete' });
+        if (typeof order.riderRating === 'number') return sendJson(res, 400, { error: 'You have already rated this rider' });
+        const stars = parseInt(body.stars, 10);
+        if (!Number.isFinite(stars) || stars < 1 || stars > 5) return sendJson(res, 400, { error: 'Please give between 1 and 5 stars' });
+        order.riderRating = stars;
+        order.ratedAt = Date.now();
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
       }
       if (action === 'raise') {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order is no longer waiting for a rider' });
@@ -823,7 +1147,8 @@ async function api(req, res, url) {
     if (!me) return sendJson(res, 404, { error: 'Account not found' });
 
     if (method === 'GET' && url.pathname === '/api/rider/me') {
-      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, riderMode: me.riderMode !== false, verification: me.verification } });
+      const summary = riderRatingSummary(me.id);
+      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, riderMode: me.riderMode !== false, verification: me.verification, rating: { count: summary.count, average: summary.count >= 3 ? summary.average : null } } });
     }
 
     /* Rider mode, the rider's own online and offline switch. While it
@@ -890,7 +1215,27 @@ async function api(req, res, url) {
          verification is approved. Everyone else never sees them. */
       const open = state.orders.filter((o) => o.status === 'broadcast' && o.customerId !== me.id && !o.passedBy.includes(me.id) &&
         (o.kind !== 'gate' || me.verification.status === 'approved'));
-      return sendJson(res, 200, { requests: open.slice().reverse().map((o) => publicOrder(o, session)) });
+      return sendJson(res, 200, { requests: open.slice().reverse().map((o) => publicOrder(o, session)), dropLimitMinutes: state.settings.dropLimitMinutes });
+    }
+
+    /* Earnings from completed deliveries. The earning on a delivery
+       is its delivery charge minus any late deduction; the fronted
+       food amount is the rider's own money coming back, not earning. */
+    if (method === 'GET' && url.pathname === '/api/rider/earnings') {
+      const done = state.settlements.filter((s) => s.riderId === me.id && ['confirming', 'payable', 'settled'].includes(s.status));
+      const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+      const weekStart = new Date(dayStart);
+      weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+      let today = 0;
+      let week = 0;
+      const lines = done.slice().reverse().map((s) => {
+        const o = state.orders.find((x) => x.id === s.orderId);
+        const earning = s.deliveryCharge - (s.deduction || 0);
+        if (s.createdAt >= dayStart.getTime()) today += earning;
+        if (s.createdAt >= weekStart.getTime()) week += earning;
+        return { orderId: s.orderId, orderNumber: s.orderNumber, dropPoint: o ? o.dropPoint : '', earning, deduction: s.deduction || 0, date: s.createdAt };
+      });
+      return sendJson(res, 200, { today, week, totalDeliveries: done.length, lines });
     }
 
     if (method === 'GET' && url.pathname === '/api/rider/mine') {
@@ -899,7 +1244,7 @@ async function api(req, res, url) {
       return sendJson(res, 200, { orders: mine.map((o) => publicOrder(o, session)), settlements });
     }
 
-    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|pickup|location|deliver|ask-code)$/);
+    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|pickup|location|deliver|ask-code|reach|issue|gate-decline|ask-more)$/);
     if (method === 'POST' && riderAction) {
       const order = state.orders.find((o) => o.id === riderAction[1]);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -941,6 +1286,83 @@ async function api(req, res, url) {
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
+      if (action === 'reach') {
+        /* One extra stage on the way: the rider has arrived at the
+           drop point area. The customer sees it at once. Delivery
+           still needs the photo and the 500 metre rule. */
+        if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
+        if (order.status !== 'picked') return sendJson(res, 400, { error: 'You can mark reached after pickup, while you are on the way' });
+        if (!order.reachedAt) order.reachedAt = Date.now();
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'issue') {
+        /* Quick issues during a delivery. They land on the order, so
+           the Check Centre sees them, and the money flow is untouched:
+           the not delivered dispute stays the only money hold. */
+        if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
+        if (order.status !== 'accepted' && order.status !== 'picked') return sendJson(res, 400, { error: 'Issues can be raised while you have a delivery in hand' });
+        const labels = { 'not-answering': 'Customer not answering', 'wrong-drop': 'Wrong drop point', 'shop-problem': 'Problem at the shop' };
+        const label = labels[String(body.type || '')];
+        if (!label) return sendJson(res, 400, { error: 'Please choose one of the issue types' });
+        if (!Array.isArray(order.issues)) order.issues = [];
+        order.issues.push({ type: String(body.type), label, at: Date.now() });
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'ask-more') {
+        /* The parcel at the gate is bigger than the customer
+           declared. The rider sends the actual size and a photo as
+           proof, and waits at the gate. The customer sees the photo
+           and the exact difference, and either pays it (the higher
+           charge becomes final) or refuses (the order closes and he
+           is refunded what he paid minus the Rs 5 effort fee). */
+        if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
+        if (order.kind !== 'gate' || order.itemType !== 'parcel') return sendJson(res, 400, { error: 'Ask more is only for main gate parcels' });
+        if (order.status !== 'accepted') return sendJson(res, 400, { error: 'Ask more is used at the gate, before pickup' });
+        if (order.askMore && order.askMore.status === 'pending') return sendJson(res, 400, { error: 'You already asked for the extra amount. Please wait for the customer to decide' });
+        if (order.askMore && order.askMore.status === 'paid') return sendJson(res, 400, { error: 'The customer already paid the extra amount. Please complete the pickup' });
+        if (String(body.actual || '') !== 'up') return sendJson(res, 400, { error: 'Ask more is only when the parcel is bigger than declared. For the same size or smaller, complete the pickup as normal' });
+        if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo of the parcel as proof for the customer' });
+        const actualSize = shiftSize(order.declaredSize, 'up');
+        const c = gateChargeFor(order.dropPoint, actualSize, order.fragile);
+        const extra = c.total - order.deliveryCharge;
+        if (extra <= 0) return sendJson(res, 400, { error: 'This parcel is already at the highest size. Please complete the pickup as normal' });
+        order.askMore = { actualSize, extra, newCharge: c.total, photo: body.photo, status: 'pending', at: Date.now(), paymentRef: null, paidAt: null };
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'gate-decline') {
+        /* A gate parcel the rider truly cannot carry: far bigger than
+           declared, or fragile in a way he cannot carry safely. He
+           records the actual size and a photo as proof, picks a
+           reason, and the request goes back to broadcast for another
+           rider. No penalty, and the charge never changes. The
+           customer's money stays held for the next rider. */
+        if (order.riderId !== me.id) return sendJson(res, 403, { error: 'This order belongs to another rider' });
+        if (order.kind !== 'gate' || order.itemType !== 'parcel') return sendJson(res, 400, { error: 'Only a main gate parcel can be declined at the gate' });
+        if (order.status !== 'accepted') return sendJson(res, 400, { error: 'You can decline at the gate once the order is with you and before pickup' });
+        if (order.askMore && order.askMore.status === 'pending') return sendJson(res, 400, { error: 'You asked for the extra amount. Please wait for the customer to decide' });
+        if (order.askMore && order.askMore.status === 'paid') return sendJson(res, 400, { error: 'The customer paid the extra amount. Please complete the pickup' });
+        const reasons = { 'too-big': 'Too big to carry', 'cannot-carry': 'Cannot carry safely' };
+        const reasonLabel = reasons[String(body.reason || '')];
+        if (!reasonLabel) return sendJson(res, 400, { error: 'Please choose a reason: too big to carry, or cannot carry safely' });
+        if (!['same', 'up', 'down'].includes(String(body.actual || ''))) return sendJson(res, 400, { error: 'Please record the actual size first: same as declared, one size up or one size down' });
+        if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo of the parcel as proof before declining' });
+        order.actualSize = shiftSize(order.declaredSize, String(body.actual));
+        if (!Array.isArray(order.gateDeclines)) order.gateDeclines = [];
+        order.gateDeclines.push({ riderId: me.id, riderName: me.name, reason: String(body.reason), label: reasonLabel, actualSize: order.actualSize, photo: body.photo, at: Date.now() });
+        if (!order.passedBy.includes(me.id)) order.passedBy.push(me.id);
+        order.riderId = null;
+        order.status = 'broadcast';
+        order.acceptedAt = null;
+        order.roundStartedAt = Date.now();
+        order.codeAskedAt = null;
+        order.handoverCode = null;
+        order.counters.forEach((c) => { if (c.status === 'pending') c.status = 'void'; });
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
       if (action === 'ask-code') {
         /* The rider is at the main gate and the Zomato or Swiggy person
            wants a handover code. Asking sends the customer a prompt on
@@ -965,8 +1387,36 @@ async function api(req, res, url) {
         if (order.kind === 'gate' && order.codeAskedAt && !order.handoverCode) {
           return sendJson(res, 400, { error: 'The customer has not sent the handover code yet. Please wait for the code before collecting the food' });
         }
-        if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo of the picked order to complete the pickup' });
+        /* An Ask more parcel waits at the gate for the customer's
+           decision. Once he paid the extra, the proof photo from the
+           ask is the pickup photo and no new photo is needed. */
+        const askMoreDone = order.kind === 'gate' && order.itemType === 'parcel' && order.askMore && order.askMore.status === 'paid';
+        if (order.kind === 'gate' && order.itemType === 'parcel' && order.askMore && order.askMore.status === 'pending') {
+          return sendJson(res, 400, { error: 'The customer has not decided on the extra amount yet. Please wait at the gate' });
+        }
+        if (!askMoreDone && !validPhoto(body.photo)) return sendJson(res, 400, { error: 'Please add a photo of the picked order to complete the pickup' });
         if (order.kind === 'gate') {
+          if (order.itemType === 'parcel') {
+            /* The rider records the actual size at the gate. The same
+               size or smaller changes nothing about the money. A
+               bigger parcel must go through Ask more first. A fragile
+               parcel also needs his confirm that he can carry it
+               safely before pickup completes. */
+            if (order.fragile && body.fragileConfirm !== true) {
+              return sendJson(res, 400, { error: 'This parcel is fragile. Please confirm you can carry it safely before picking it up' });
+            }
+            if (askMoreDone) {
+              order.actualSize = order.askMore.actualSize;
+            } else {
+              if (!['same', 'up', 'down'].includes(String(body.actual || ''))) {
+                return sendJson(res, 400, { error: 'Please record the actual size first: same as declared, one size up or one size down' });
+              }
+              if (String(body.actual) === 'up') {
+                return sendJson(res, 400, { error: 'This parcel is bigger than declared. Please tap Ask more so the customer can see the photo and pay the difference first' });
+              }
+              order.actualSize = shiftSize(order.declaredSize, String(body.actual));
+            }
+          }
           /* Nothing is fronted at the gate: the customer already paid
              Zomato or Swiggy for the food itself. */
           order.fronted = 0;
@@ -977,7 +1427,7 @@ async function api(req, res, url) {
           const fronted = parseInt(body.fronted, 10);
           order.fronted = Number.isFinite(fronted) && fronted > 0 ? fronted : order.foodTotal;
         }
-        order.pickupPhoto = body.photo;
+        order.pickupPhoto = askMoreDone ? order.askMore.photo : body.photo;
         order.status = 'picked';
         order.pickedAt = Date.now();
         /* The drop deadline starts now, with the current Check Centre
@@ -1057,7 +1507,7 @@ async function api(req, res, url) {
   /* -------- Admin -------- */
   if (session.kind === 'admin') {
     if (method === 'GET' && url.pathname === '/api/admin/overview') {
-      const held = state.orders.filter((o) => ['broadcast', 'accepted', 'picked', 'confirming', 'disputed'].includes(o.status)).reduce((a, o) => a + o.paidAmount, 0);
+      const held = state.orders.filter((o) => ['broadcast', 'awaiting_payment', 'accepted', 'picked', 'confirming', 'disputed'].includes(o.status)).reduce((a, o) => a + o.paidAmount, 0);
       const payable = state.settlements.filter((s) => s.status === 'payable').reduce((a, s) => a + s.total, 0);
       const settled = state.settlements.filter((s) => s.status === 'settled').reduce((a, s) => a + s.total, 0);
       return sendJson(res, 200, {
