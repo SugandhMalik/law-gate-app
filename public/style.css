@@ -209,6 +209,7 @@ a { color: var(--blue); }
   overflow-x: auto;
   padding: 14px 16px 6px;
   scrollbar-width: none;
+  align-items: flex-start;
 }
 .cat-row::-webkit-scrollbar { display: none; }
 .cat { text-align: center; flex: 0 0 auto; background: none; border: none; }
