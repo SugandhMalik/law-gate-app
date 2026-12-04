@@ -2,67 +2,65 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>JustEat Check Centre</title>
-<meta name="theme-color" content="#0077FF">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="JustEat">
+<meta name="description" content="JustEat admin: rider checks, orders and money.">
 <link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0077FF">
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/images/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Holtwood+One+SC&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JustEat">
+<link rel="icon" type="image/png" href="/images/icon-192.png">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="topbar">
-  <div class="topbar-row">
-    <div>
-      <div class="brand">Just<span>Eat</span> Check Centre</div>
-      <div class="sub">Sam only. Every restaurant goes live from here, after a personal check.</div>
+<div class="phone">
+
+  <section id="admin-login" class="screen">
+    <div class="login-top">
+      <div class="pill-behind"></div>
+      <div class="wordmark navy">JUSTEAT</div>
+      <p class="small muted mt" style="font-weight:600">Check Centre. Rider checks, orders and money.</p>
     </div>
-    <button class="pill-link hidden" id="aLogout">Log out</button>
-  </div>
-</div>
+    <div class="login-panel">
+      <input id="admin-pin" class="pill-input" type="password" inputmode="numeric" maxlength="8" placeholder="ADMIN PIN">
+      <button id="admin-go" class="btn btn-navy" type="button">OPEN CHECK CENTRE</button>
+      <div id="admin-error" class="error-text"></div>
+    </div>
+  </section>
 
-<div class="wrap-wide">
-  <div id="amsg"></div>
-  <div class="warn-box"><strong>Test mode.</strong> This build runs locally with model money only. No real payment moves anywhere in this phase.</div>
-
-  <div class="card" id="aLoginCard">
-    <h3>Check Centre login</h3>
-    <div class="field"><label>PIN</label><input id="aPin" type="password" maxlength="8" placeholder="Check Centre PIN"></div>
-    <button class="btn" id="aLoginBtn">Log in</button>
-  </div>
-
-  <div id="aMain" class="hidden">
+  <section id="admin-main" class="screen hidden">
+    <div class="admin-head">
+      <div class="row" style="display:flex;justify-content:space-between;align-items:center">
+        <div class="wordmark small">JUSTEAT</div>
+        <div style="font-weight:800;font-size:14px">Check Centre</div>
+      </div>
+    </div>
+    <div class="pad" style="padding-bottom:0">
+      <div class="stat-row">
+        <div class="stat"><div class="num" id="stat-held">Rs 0</div><div class="cap">HELD FROM CUSTOMERS</div></div>
+        <div class="stat"><div class="num" id="stat-payable">Rs 0</div><div class="cap">PAYABLE TO RIDERS</div></div>
+        <div class="stat"><div class="num" id="stat-settled">Rs 0</div><div class="cap">SETTLED</div></div>
+      </div>
+    </div>
     <div class="tabs">
-      <button data-atab="dash" class="on">Dashboard</button>
-      <button data-atab="approvals">Approvals</button>
-      <button data-atab="rests">Restaurants</button>
-      <button data-atab="orders">Orders</button>
-      <button data-atab="pool">Discount pool</button>
-      <button data-atab="subs">Subscriptions</button>
-      <button data-atab="riders">Riders and money</button>
+      <button data-tab="checks" class="active" type="button">Rider Checks</button>
+      <button data-tab="orders" type="button">Orders</button>
+      <button data-tab="money" type="button">Money</button>
     </div>
-    <div id="aDash"></div>
-    <div id="aApprovals" class="hidden"></div>
-    <div id="aRests" class="hidden"></div>
-    <div id="aOrders" class="hidden"></div>
-    <div id="aPool" class="hidden"></div>
-    <div id="aSubs" class="hidden"></div>
-    <div id="aRiders" class="hidden"></div>
-  </div>
-</div>
+    <div class="pad">
+      <div id="tab-checks"></div>
+      <div id="tab-orders" class="hidden"></div>
+      <div id="tab-money" class="hidden"></div>
+      <button id="admin-logout" class="btn btn-ghost mt" type="button">LOGOUT</button>
+      <div style="height:20px"></div>
+    </div>
+  </section>
 
+</div>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/maps.js"></script>
 <script src="/admin.js"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
-}
-</script>
 </body>
 </html>

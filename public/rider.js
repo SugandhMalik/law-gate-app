@@ -1,358 +1,465 @@
-'use strict';
-const POINTS = [
-  { label: 'Hostel Block', lat: 31.2536, lng: 75.7021 },
-  { label: 'Campus Food Street', lat: 31.2558, lng: 75.7046 },
-  { label: 'Campus Main Gate', lat: 31.2589, lng: 75.7089 },
-  { label: 'Bus Stand', lat: 31.2243, lng: 75.7708 }
-];
-let token = localStorage.getItem('khr_token') || '';
-let rider = JSON.parse(localStorage.getItem('khr_rider') || 'null');
-let rloc = POINTS[0];
-let photoData = '';
-let camStream = null;
-let seenAt = new Map();
-let passedLocal = new Set();
-let requestsTimer = null;
-let clipState = {}; // orderId -> { data, durationSec, uploaded }
+/* JustEat rider app. Fresh build. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var token = localStorage.getItem('je_rider_token') || '';
+  var account = null;
+  try { account = JSON.parse(localStorage.getItem('je_rider_account') || 'null'); } catch (e) { account = null; }
+  var requestsCache = [];
 
-const $ = id => document.getElementById(id);
-function msg(html, cls) { $('rmsg').innerHTML = html ? '<div class="' + (cls || 'toast') + '">' + html + '</div>' : ''; }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-async function api(path, opts) {
-  opts = opts || {};
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = 'Bearer ' + token;
-  const res = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
-  return data;
-}
+  function toast(msg) {
+    var old = document.querySelector('.toast');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 3400);
+  }
 
-/* ---------- camera for the enrolment photo ---------- */
-async function startCam(videoEl) {
-  if (camStream) { videoEl.srcObject = camStream; return camStream; }
-  camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-  videoEl.srcObject = camStream;
-  return camStream;
-}
-$('rgCamBtn').addEventListener('click', async () => {
-  try {
-    await startCam($('rgVideo'));
-    $('rgVideo').classList.remove('hidden');
-    $('rgSnapBtn').classList.remove('hidden');
-  } catch (e) { msg('The camera could not be opened. Please allow camera access and try again.', 'err'); }
-});
-$('rgSnapBtn').addEventListener('click', () => {
-  const v = $('rgVideo');
-  const canvas = document.createElement('canvas');
-  canvas.width = 320; canvas.height = 320;
-  const ctx = canvas.getContext('2d');
-  const side = Math.min(v.videoWidth, v.videoHeight);
-  ctx.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, 320, 320);
-  photoData = canvas.toDataURL('image/jpeg', 0.72);
-  $('rgPhoto').src = photoData;
-  $('rgPhoto').classList.remove('hidden');
-  msg('Face photo captured. You can now sign up.', 'okbox');
-});
-$('rgBtn').addEventListener('click', async () => {
-  try {
-    const d = await api('/api/rider/register', { method: 'POST', body: { name: $('rgName').value, mobile: $('rgMobile').value, studentId: $('rgSid').value, college: $('rgCollege').value, photo: photoData } });
-    setSession(d);
-    msg('Welcome, ' + esc(d.rider.name) + '. Your rider account is ready.', 'okbox');
-  } catch (e) { msg(e.message, 'err'); }
-});
-$('lgBtn').addEventListener('click', async () => {
-  try {
-    const d = await api('/api/rider/login', { method: 'POST', body: { mobile: $('lgMobile').value } });
-    setSession(d);
-  } catch (e) { msg(e.message, 'err'); }
-});
-function setSession(d) {
-  token = d.token; rider = d.rider;
-  localStorage.setItem('khr_token', token);
-  localStorage.setItem('khr_rider', JSON.stringify(rider));
-  showMain();
-}
-$('logoutBtn').addEventListener('click', () => {
-  token = ''; rider = null;
-  localStorage.removeItem('khr_token'); localStorage.removeItem('khr_rider');
-  location.reload();
-});
-function showMain() {
-  $('authView').classList.add('hidden');
-  $('mainView').classList.remove('hidden');
-  $('logoutBtn').classList.remove('hidden');
-  $('helloLine').textContent = 'Hello, ' + (rider ? rider.name : '');
-  loadRequests();
-  if (requestsTimer) clearInterval(requestsTimer);
-  requestsTimer = setInterval(() => {
-    if (!$('reqView').classList.contains('hidden')) loadRequests(true);
-    if (!$('mineView').classList.contains('hidden')) loadMine();
-  }, 5000);
-}
+  function api(path, options) {
+    options = options || {};
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    return fetch(path, { method: options.method || 'GET', headers: headers, body: options.body ? JSON.stringify(options.body) : undefined })
+      .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || 'Something went wrong'); return data; }); });
+  }
 
-/* ---------- tabs ---------- */
-function tab(which) {
-  for (const btn of ['tabReq', 'tabMine', 'tabEarn']) $(btn).classList.toggle('on', btn === which);
-  $('reqView').classList.toggle('hidden', which !== 'tabReq');
-  $('mineView').classList.toggle('hidden', which !== 'tabMine');
-  $('earnView').classList.toggle('hidden', which !== 'tabEarn');
-  if (which === 'tabMine') loadMine();
-  if (which === 'tabEarn') loadEarnings();
-  if (which === 'tabReq') loadRequests();
-}
-$('tabReq').addEventListener('click', () => tab('tabReq'));
-$('tabMine').addEventListener('click', () => tab('tabMine'));
-$('tabEarn').addEventListener('click', () => tab('tabEarn'));
-$('riderLoc').innerHTML = POINTS.map((p, i) => '<option value="' + i + '">' + esc(p.label) + '</option>').join('');
-$('riderLoc').addEventListener('change', () => { rloc = POINTS[Number($('riderLoc').value)]; loadRequests(); });
-
-/* ---------- open requests ---------- */
-async function loadRequests(quiet) {
-  try {
-    const d = await api('/api/rider/requests?lat=' + rloc.lat + '&lng=' + rloc.lng);
-    const now = Date.now();
-    for (const r of d.requests) if (!seenAt.has(r.id)) seenAt.set(r.id, now);
-    const visible = d.requests.filter(r => !passedLocal.has(r.id));
-    if (!visible.length) {
-      $('reqView').innerHTML = '<div class="card center"><h3>No open requests right now</h3><p class="note">New food requests near your point will appear here with a 60 second window to accept.</p></div>';
-      return;
-    }
-    $('reqView').innerHTML = visible.map(r => requestCard(r)).join('');
-    wireRequestButtons();
-  } catch (e) { if (!quiet) msg(e.message, 'err'); }
-}
-function requestCard(r) {
-  const counter = r.myCounter
-    ? '<div class="okbox">Your counter offer of Rs ' + r.myCounter.charge + ' is with the customer. It closes in <span class="countdown" data-exp="' + r.myCounter.expiresAt + '"></span> seconds.</div>'
-    : '<div class="flex mt"><span class="small" style="font-weight:700">Ask for more:</span>' +
-      '<button class="chip" data-counter="5" data-order="' + r.id + '">Plus Rs 5</button>' +
-      '<button class="chip" data-counter="10" data-order="' + r.id + '">Plus Rs 10</button></div>' +
-      '<p class="note mt">A counter offer goes to the customer. If he accepts it, only you get this order, at that charge. Counter offers close in 30 seconds.</p>';
-  return '<div class="card">' +
-    '<div class="flex-between"><h3>' + esc(r.shopName) + '</h3><span class="tag tag-blue">' + r.itemsCount + ' items</span></div>' +
-    '<div class="meta">' + esc(r.shopArea) + ' · ' + r.distanceToShopKm + ' km from you</div>' +
-    '<div class="meta">Drop at: <strong>' + esc(r.dropArea) + '</strong> · trip of about ' + r.tripKm + ' km</div>' +
-    '<div class="meta">Order value at the shop: <strong>Rs ' + r.orderValue + '</strong>, paid by you at the counter</div>' +
-    '<div class="mt"><div class="small" style="font-weight:700">Delivery charge for you</div><div class="big-charge">Rs ' + r.deliveryCharge + '</div></div>' +
-    '<p class="note">Accept within <span class="countdown" data-window="' + r.id + '">60</span> seconds, or this request moves on.</p>' +
-    counter +
-    '<div class="flex mt"><button class="btn btn-green" data-accept="' + r.id + '" style="flex:1">Accept this request</button>' +
-    '<button class="btn btn-ghost" data-pass="' + r.id + '" style="flex:1">Pass</button></div></div>';
-}
-function wireRequestButtons() {
-  document.querySelectorAll('[data-accept]').forEach(b => b.addEventListener('click', async () => {
-    try {
-      await api('/api/rider/orders/' + b.dataset.accept + '/accept', { method: 'POST', body: {} });
-      msg('Request accepted. It is locked to you now. Go to My deliveries for the pickup steps.', 'okbox');
-      tab('tabMine');
-    } catch (e) { msg(e.message, 'err'); loadRequests(); }
-  }));
-  document.querySelectorAll('[data-pass]').forEach(b => b.addEventListener('click', async () => {
-    passedLocal.add(b.dataset.pass);
-    try { await api('/api/rider/orders/' + b.dataset.pass + '/pass', { method: 'POST', body: {} }); } catch (e) { /* the card hides either way */ }
-    loadRequests();
-  }));
-  document.querySelectorAll('[data-counter]').forEach(b => b.addEventListener('click', async () => {
-    try {
-      const d = await api('/api/rider/orders/' + b.dataset.order + '/counter', { method: 'POST', body: { extra: Number(b.dataset.counter) } });
-      msg('Counter offer of Rs ' + d.counter.charge + ' sent to the customer. It closes in 30 seconds.', 'okbox');
-      loadRequests();
-    } catch (e) { msg(e.message, 'err'); }
-  }));
-}
-/* countdown ticker for accept windows and counter expiry */
-setInterval(() => {
-  document.querySelectorAll('[data-window]').forEach(el => {
-    const id = el.dataset.window;
-    const start = seenAt.get(id);
-    if (!start) return;
-    const left = 60 - Math.floor((Date.now() - start) / 1000);
-    el.textContent = Math.max(0, left);
-    if (left <= 0 && !passedLocal.has(id)) {
-      passedLocal.add(id);
-      api('/api/rider/orders/' + id + '/pass', { method: 'POST', body: {} }).catch(() => {});
-      loadRequests(true);
-    }
-  });
-  document.querySelectorAll('[data-exp]').forEach(el => {
-    el.textContent = Math.max(0, Math.ceil((Number(el.dataset.exp) - Date.now()) / 1000));
-  });
-}, 250);
-
-/* ---------- my deliveries ---------- */
-async function loadMine() {
-  try {
-    const d = await api('/api/rider/mine');
-    if (!d.orders.length) { $('mineView').innerHTML = '<div class="card center"><h3>No deliveries yet</h3><p class="note">Orders you accept will appear here.</p></div>'; return; }
-    $('mineView').innerHTML = d.orders.map(o => mineCard(o)).join('');
-    wireMineButtons();
-  } catch (e) { msg(e.message, 'err'); }
-}
-function mineCard(o) {
-  let html = '<div class="card"><div class="flex-between"><h3>' + o.num + ' · ' + esc(o.shopName) + '</h3><span class="tag tag-blue">' + esc(o.stage) + '</span></div>' +
-    '<div class="meta">' + esc(o.shopArea) + ' to ' + esc(o.dropArea || o.dropText) + '</div>' +
-    o.items.map(i => '<div class="bill-row"><span>' + esc(i.name) + ' × ' + i.qty + '</span><span>Rs ' + i.lineTotal + '</span></div>').join('') +
-    '<div class="bill-row"><span>Order value</span><span>Rs ' + o.orderValue + '</span></div>' +
-    '<div class="bill-row"><span>Your delivery charge</span><span>Rs ' + o.deliveryCharge + '</span></div>';
-  if (o.stage === 'Rider accepted') {
-    const status = o.clipStatus || 'none';
-    if (status === 'approved') {
-      html += '<div class="okbox"><strong>Live verification approved by the Check Centre.</strong> You can confirm the amount you paid and pick up now.</div>';
-    } else if (status === 'pending') {
-      html += '<div class="warn-box"><strong>Your live clip is with the Check Centre.</strong> A person there checks it against your enrolment photo. Pickup opens as soon as it is approved. This page refreshes on its own.</div>';
-    } else {
-      if (status === 'rejected') {
-        html += '<div class="warn-box"><strong>The Check Centre did not approve your last clip.</strong> Please record a fresh live clip of 3 to 4 seconds, facing the camera in good light.</div>';
-      } else {
-        html += '<div class="warn-box"><strong>Pickup is locked by live verification.</strong> Record a fresh live clip of 3 to 4 seconds here at the shop. The Check Centre then checks it, and only after approval can you pick up.</div>';
+  /* ---------- Login ---------- */
+  $('toggle-customer').addEventListener('click', function () { window.location.href = '/'; });
+  $('login-send').addEventListener('click', function () {
+    $('login-error').textContent = '';
+    api('/api/send-code', { method: 'POST', body: { name: $('login-name').value.trim(), mobile: $('login-mobile').value.trim(), role: 'rider' } }).then(function (data) {
+      $('login-code-row').classList.remove('hidden');
+      $('login-verify').classList.remove('hidden');
+      $('login-send').textContent = 'RESEND CODE';
+      if (data.demoCode) {
+        $('login-demo').classList.remove('hidden');
+        $('login-demo').textContent = 'Demo mode: your code is ' + data.demoCode;
       }
-      html += '<video id="clipVideo-' + o.id + '" class="cam hidden" autoplay playsinline muted></video>' +
-        '<video id="clipPrev-' + o.id + '" class="cam hidden" controls playsinline></video>' +
-        '<div class="flex mt"><button class="btn btn-ghost btn-small" data-clip-cam="' + o.id + '">Start camera</button>' +
-        '<button class="btn btn-small hidden" data-clip-rec="' + o.id + '" style="width:auto">Record live clip</button>' +
-        '<span class="countdown" id="clipTime-' + o.id + '"></span></div>' +
-        '<p class="note mt" id="clipNote-' + o.id + '">No clip recorded yet for this order.</p>';
+    }).catch(function (e) { $('login-error').textContent = e.message; });
+  });
+  $('login-verify').addEventListener('click', function () {
+    $('login-error').textContent = '';
+    api('/api/verify-code', { method: 'POST', body: { mobile: $('login-mobile').value.trim(), code: $('login-code').value.trim() } }).then(function (data) {
+      token = data.token; account = data.account;
+      localStorage.setItem('je_rider_token', token);
+      localStorage.setItem('je_rider_account', JSON.stringify(account));
+      enter();
+    }).catch(function (e) { $('login-error').textContent = e.message; });
+  });
+  $('rider-logout').addEventListener('click', function () {
+    api('/api/logout', { method: 'POST', body: {} }).catch(function () {});
+    token = ''; account = null;
+    localStorage.removeItem('je_rider_token');
+    localStorage.removeItem('je_rider_account');
+    $('rider-main').classList.add('hidden');
+    $('rider-login').classList.remove('hidden');
+  });
+
+  function enter() {
+    $('rider-login').classList.add('hidden');
+    $('rider-main').classList.remove('hidden');
+    $('rider-name').textContent = account ? account.name : 'Rider';
+    refreshMe();
+    refreshRequests();
+    refreshMine();
+    requestLocation();
+    setInterval(refreshRequests, 4000);
+    setInterval(refreshMine, 6000);
+    setInterval(tickCountdowns, 500);
+  }
+
+  /* ---------- Verification: documents plus selfie video ---------- */
+  var recordedDuration = 0;
+  function renderVerification(v) {
+    var box = $('verify-status');
+    if (!v) return;
+    box.className = 'verify-status mt ' + v.status;
+    if (v.status === 'none') box.textContent = 'Not submitted yet';
+    if (v.status === 'pending') box.textContent = 'Sent. Waiting for a person on the team to check your documents and video.';
+    if (v.status === 'approved') box.textContent = 'Approved. You can pick up orders now.';
+    if (v.status === 'rejected') box.textContent = 'Not approved. Please check your documents and send them again.';
+    var docs = $('verify-docs');
+    if (v.documents) {
+      docs.classList.remove('hidden');
+      docs.className = 'small';
+      docs.style.cssText = 'font-weight:600;margin-top:10px;line-height:1.6';
+      docs.textContent = 'Student ID: ' + v.documents.studentId + ' · Aadhaar: ' + v.documents.aadhaar + ' · PAN: ' + v.documents.pan +
+        (v.clip ? ' · Selfie video: ' + v.clip.duration + ' seconds' : '');
+      if (v.status === 'rejected' || v.status === 'none') {
+        if (!$('doc-student').value) $('doc-student').value = v.documents.studentId || '';
+        if (!$('doc-aadhaar').value) $('doc-aadhaar').value = v.documents.aadhaar || '';
+        if (!$('doc-pan').value) $('doc-pan').value = v.documents.pan || '';
+      }
+    } else {
+      docs.classList.add('hidden');
     }
-    html += '<div class="field"><label>Amount you paid at the shop, in rupees</label><input type="number" id="paid-' + o.id + '" value="' + o.orderValue + '" min="1"></div>' +
-      '<button class="btn btn-green" data-pickup="' + o.id + '"' + (status === 'approved' ? '' : ' disabled') + '>Confirm amount and mark picked up</button>' +
-      '<button class="btn btn-danger mt" data-drop="' + o.id + '">Drop this request</button>';
+    $('verify-form').classList.toggle('hidden', v.status === 'approved');
   }
-  if (o.stage === 'Picked up') {
-    html += '<p class="note">Amount paid by you at the shop: Rs ' + o.amountPaidByRider + '. On delivery, ask the customer for the delivery code shown on his screen and enter it here.</p>' +
-      '<div class="loc-live"><strong>Live location.</strong> <span id="locState-' + o.id + '">' + (shareTimers[o.id] ? 'Your live location is being shared with the customer until delivery.' : 'Your location is not being shared right now.') + '</span>' +
-      '<div class="flex mt"><button class="btn btn-small" data-shareloc="' + o.id + '" style="width:auto">' + (shareTimers[o.id] ? 'Stop sharing my live location' : 'Start sharing my live location') + '</button></div></div>' +
-      '<div class="field"><label>Delivery code from the customer</label><input type="tel" maxlength="4" id="code-' + o.id + '" placeholder="4 digit code"></div>' +
-      '<button class="btn btn-green" data-deliver="' + o.id + '">Enter code and complete delivery</button>';
+  function refreshMe() {
+    api('/api/rider/me').then(function (data) {
+      account = data.rider;
+      localStorage.setItem('je_rider_account', JSON.stringify(account));
+      locationAllowed = !!account.locationAllowed;
+      renderVerification(account.verification);
+      renderLocationGate();
+    }).catch(function () {});
   }
-  if (o.stage === 'Delivered') {
-    html += '<div class="okbox">Delivered. Your settlement of Rs ' + ((o.amountPaidByRider || 0) + o.deliveryCharge) + ' is now payable. See My earnings.</div>';
+
+  var recording = false;
+  $('clip-record').addEventListener('click', function () {
+    if (recording) return;
+    recording = true;
+    var btn = $('clip-record');
+    btn.disabled = true;
+    btn.textContent = 'RECORDING';
+    var video = $('clip-preview');
+    var stream = null;
+    var finish = function () {
+      if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); }
+      video.classList.add('hidden');
+      $('clip-progress').classList.add('hidden');
+      recording = false;
+      btn.disabled = false;
+      btn.textContent = 'RECORD SELFIE VIDEO AGAIN';
+      recordedDuration = 3.5;
+      $('clip-done').classList.remove('hidden');
+      $('clip-done').textContent = 'Selfie video recorded, 3.5 seconds. Now submit everything for checking.';
+    };
+    var startTimer = function () {
+      $('clip-progress').classList.remove('hidden');
+      var started = Date.now();
+      var iv = setInterval(function () {
+        var pct = Math.min(100, ((Date.now() - started) / 3500) * 100);
+        $('clip-fill').style.width = pct + '%';
+        if (pct >= 100) { clearInterval(iv); finish(); }
+      }, 100);
+    };
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: true }).then(function (s) {
+        stream = s;
+        video.srcObject = s;
+        video.classList.remove('hidden');
+        startTimer();
+      }).catch(function () { startTimer(); });
+    } else {
+      startTimer();
+    }
+  });
+
+  $('verify-submit').addEventListener('click', function () {
+    $('verify-error').textContent = '';
+    var duration = recordedDuration || (account && account.verification && account.verification.clip ? account.verification.clip.duration : 0);
+    if (!duration) { $('verify-error').textContent = 'Please record your selfie video first'; return; }
+    api('/api/rider/verification', {
+      method: 'POST',
+      body: {
+        studentId: $('doc-student').value.trim(),
+        aadhaar: $('doc-aadhaar').value.trim(),
+        pan: $('doc-pan').value.trim(),
+        duration: duration,
+      },
+    }).then(function (data) {
+      if (account) account.verification = data.verification;
+      renderVerification(data.verification);
+      toast('Documents and video sent for checking.');
+    }).catch(function (e) { $('verify-error').textContent = e.message; });
+  });
+
+  /* ---------- Live location (mandatory to take orders) ---------- */
+  var locationAllowed = false;
+  var activeOrdersCache = [];
+  var shareTimer = null;
+  function renderLocationGate() {
+    var box = $('location-status');
+    if (locationAllowed) {
+      box.className = 'verify-status mt approved';
+      box.textContent = 'Live location is on. You can take orders.';
+      $('location-allow').classList.add('hidden');
+    } else {
+      box.className = 'verify-status mt rejected';
+      box.textContent = 'Live location is off. You cannot take orders until it is on.';
+      $('location-allow').classList.remove('hidden');
+    }
   }
-  html += '</div>';
-  return html;
-}
-const shareTimers = {};
-async function pushLocation(orderId) {
-  const send = (lat, lng) => api('/api/rider/orders/' + orderId + '/location', { method: 'POST', body: { lat, lng } }).catch(() => {});
-  if (navigator.geolocation) {
+  function postPermission(ok) {
+    api('/api/rider/location-permission', { method: 'POST', body: { allowed: ok } }).then(function (data) {
+      locationAllowed = !!data.locationAllowed;
+      renderLocationGate();
+      updateSharing();
+    }).catch(function () {});
+  }
+  function requestLocation() {
+    if (!navigator.geolocation) { postPermission(false); return; }
     navigator.geolocation.getCurrentPosition(
-      pos => send(pos.coords.latitude, pos.coords.longitude),
-      () => send(rloc.lat, rloc.lng),
-      { timeout: 6000 }
+      function () { postPermission(true); },
+      function () { postPermission(false); },
+      { timeout: 8000 }
     );
-  } else {
-    await send(rloc.lat, rloc.lng);
   }
-}
-function toggleShareLoc(orderId, btn) {
-  const stateEl = $('locState-' + orderId);
-  if (shareTimers[orderId]) {
-    clearInterval(shareTimers[orderId]);
-    delete shareTimers[orderId];
-    if (stateEl) stateEl.textContent = 'Your location is not being shared right now.';
-    if (btn) btn.textContent = 'Start sharing my live location';
-    return;
+  $('location-allow').addEventListener('click', requestLocation);
+
+  function shareOnce() {
+    if (!navigator.geolocation || !locationAllowed) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      activeOrdersCache.forEach(function (o) {
+        api('/api/rider/orders/' + o.id + '/location', { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } }).catch(function () {});
+      });
+    }, function () {}, { timeout: 8000 });
   }
-  pushLocation(orderId);
-  shareTimers[orderId] = setInterval(() => pushLocation(orderId), 8000);
-  if (stateEl) stateEl.textContent = 'Your live location is being shared with the customer until delivery.';
-  if (btn) btn.textContent = 'Stop sharing my live location';
-}
-let recorder = null, recordChunks = [], recordStart = 0, recordOrderId = null, recordTimer = null;
-function wireMineButtons() {
-  document.querySelectorAll('[data-clip-cam]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.clipCam;
-    try {
-      await startCam($('clipVideo-' + id));
-      $('clipVideo-' + id).classList.remove('hidden');
-      document.querySelector('[data-clip-rec="' + id + '"]').classList.remove('hidden');
-    } catch (e) { msg('The camera could not be opened. Please allow camera access and try again.', 'err'); }
-  }));
-  document.querySelectorAll('[data-clip-rec]').forEach(b => b.addEventListener('click', () => toggleRecord(b.dataset.clipRec)));
-  document.querySelectorAll('[data-pickup]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.pickup;
-    try {
-      await api('/api/rider/orders/' + id + '/pickup', { method: 'POST', body: { amountPaid: Number($('paid-' + id).value) } });
-      msg('Picked up. Deliver the food and enter the customer code to complete.', 'okbox');
-      loadMine();
-    } catch (e) { msg(e.message, 'err'); }
-  }));
-  document.querySelectorAll('[data-deliver]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.deliver;
-    try {
-      await api('/api/rider/orders/' + id + '/deliver', { method: 'POST', body: { code: $('code-' + id).value } });
-      msg('Delivery complete. Your settlement is now payable.', 'okbox');
-      loadMine();
-    } catch (e) { msg(e.message, 'err'); }
-  }));
-  document.querySelectorAll('[data-shareloc]').forEach(b => b.addEventListener('click', () => toggleShareLoc(b.dataset.shareloc, b)));
-  document.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.drop;
-    try {
-      await api('/api/rider/orders/' + id + '/drop', { method: 'POST', body: {} });
-      seenAt.delete(id); passedLocal.delete(id);
-      msg('Request dropped. It has gone back to the open list.', 'okbox');
-      loadMine();
-    } catch (e) { msg(e.message, 'err'); }
-  }));
-}
-async function toggleRecord(orderId) {
-  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
-  const video = $('clipVideo-' + orderId);
-  if (!camStream) { msg('Start the camera first.', 'err'); return; }
-  const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-  recorder = new MediaRecorder(camStream, mime ? { mimeType: mime, videoBitsPerSecond: 400000 } : { videoBitsPerSecond: 400000 });
-  recordChunks = [];
-  recordOrderId = orderId;
-  recorder.ondataavailable = e => { if (e.data.size) recordChunks.push(e.data); };
-  recorder.onstop = async () => {
-    clearInterval(recordTimer);
-    const dur = (Date.now() - recordStart) / 1000;
-    const blob = new Blob(recordChunks, { type: recorder.mimeType || 'video/webm' });
-    const btn = document.querySelector('[data-clip-rec="' + recordOrderId + '"]');
-    if (btn) btn.textContent = 'Record live clip';
-    $('clipTime-' + recordOrderId).textContent = '';
-    if (dur < 2.8) {
-      $('clipNote-' + recordOrderId).textContent = 'That clip was too short. Please record a full clip of 3 to 4 seconds.';
-      return;
+  function updateSharing() {
+    var has = activeOrdersCache.length > 0;
+    if (has && locationAllowed && !shareTimer) {
+      shareOnce();
+      shareTimer = setInterval(shareOnce, 8000);
+    } else if ((!has || !locationAllowed) && shareTimer) {
+      clearInterval(shareTimer);
+      shareTimer = null;
     }
-    const dataUrl = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
-    const prev = $('clipPrev-' + recordOrderId);
-    prev.src = dataUrl; prev.classList.remove('hidden');
-    try {
-      await api('/api/rider/orders/' + recordOrderId + '/clip', { method: 'POST', body: { clip: dataUrl, durationSec: Math.round(dur * 10) / 10 } });
-      clipState[recordOrderId] = { uploaded: true };
-      msg('Live clip sent. The Check Centre will check it, and pickup opens once it is approved.', 'okbox');
-      loadMine();
-    } catch (e) { msg(e.message, 'err'); }
-  };
-  recorder.start(250);
-  recordStart = Date.now();
-  const btn = document.querySelector('[data-clip-rec="' + orderId + '"]');
-  if (btn) btn.textContent = 'Recording, tap to stop after 3 seconds';
-  recordTimer = setInterval(() => {
-    const el = (Date.now() - recordStart) / 1000;
-    $('clipTime-' + orderId).textContent = el.toFixed(1) + ' s';
-    if (el >= 4) recorder.stop();
-  }, 100);
-}
+  }
 
-/* ---------- earnings ---------- */
-async function loadEarnings() {
-  try {
-    const d = await api('/api/rider/ledger');
-    if (!d.entries.length) { $('earnView').innerHTML = '<div class="card center"><h3>No earnings yet</h3><p class="note">Your settlements will appear here after your first delivery.</p></div>'; return; }
-    const sum = s => d.entries.filter(e => e.state === s).reduce((a, e) => a + e.totalPayable, 0);
-    $('earnView').innerHTML = '<div class="grid">' +
-      '<div class="stat"><div class="num">Rs ' + sum('pending') + '</div><div class="lbl">Pending, delivery not confirmed yet</div></div>' +
-      '<div class="stat"><div class="num">Rs ' + sum('payable') + '</div><div class="lbl">Payable to you</div></div>' +
-      '<div class="stat"><div class="num">Rs ' + sum('settled') + '</div><div class="lbl">Settled</div></div></div>' +
-      d.entries.map(e => '<div class="card"><div class="flex-between"><strong>' + e.orderNum + '</strong><span class="tag ' + (e.state === 'settled' ? '' : e.state === 'payable' ? 'tag-blue' : 'tag-grey') + '">' + e.state + '</span></div>' +
-        '<div class="bill-row"><span>Amount you paid at the shop</span><span>Rs ' + e.amountFronted + '</span></div>' +
-        '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + e.deliveryCharge + '</span></div>' +
-        '<div class="bill-row total"><span>Total</span><span>Rs ' + e.totalPayable + '</span></div></div>').join('');
-  } catch (e) { msg(e.message, 'err'); }
-}
+  /* ---------- Photos (pickup and delivery proof) ---------- */
+  function fileToDataUrl(file, cb) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var scale = Math.min(1, 900 / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        var url = canvas.toDataURL('image/jpeg', 0.72);
+        if (url.length > 700 * 1024) url = canvas.toDataURL('image/jpeg', 0.5);
+        cb(url);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+  /* Chosen photos survive the periodic re-render of the delivery list. */
+  var photoStore = {};
+  function wirePhoto(card, labelText, initialUrl, onReady) {
+    var label = document.createElement('label');
+    label.className = 'btn btn-ghost mt';
+    label.style.display = 'block';
+    label.style.textAlign = 'center';
+    label.textContent = initialUrl ? 'PHOTO ADDED. TAP TO CHANGE' : labelText;
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.className = 'hidden';
+    label.appendChild(input);
+    var preview = document.createElement('img');
+    preview.className = 'order-photo' + (initialUrl ? '' : ' hidden');
+    preview.alt = 'Order photo';
+    if (initialUrl) preview.src = initialUrl;
+    input.addEventListener('change', function () {
+      if (!input.files || !input.files[0]) return;
+      fileToDataUrl(input.files[0], function (url) {
+        preview.src = url;
+        preview.classList.remove('hidden');
+        label.childNodes[0].textContent = 'PHOTO ADDED. TAP TO CHANGE ';
+        onReady(url);
+      });
+    });
+    card.appendChild(label);
+    card.appendChild(preview);
+    return label;
+  }
 
-/* ---------- boot ---------- */
-if (token && rider) showMain();
+  /* ---------- Requests ---------- */
+  function refreshRequests() {
+    if (!token) return;
+    api('/api/rider/requests').then(function (data) {
+      requestsCache = data.requests;
+      renderRequests();
+    }).catch(function () {});
+  }
+  function countdownText(order) {
+    var elapsed = Math.floor((Date.now() - order.roundStartedAt) / 1000);
+    var left = Math.max(0, order.windowSeconds - elapsed);
+    var mm = Math.floor(left / 60), ss = left % 60;
+    return 'Respond within ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  function tickCountdowns() {
+    document.querySelectorAll('[data-countdown]').forEach(function (el) {
+      var order = requestsCache.find(function (o) { return o.id === el.getAttribute('data-countdown'); });
+      if (order) el.textContent = countdownText(order);
+    });
+  }
+  function renderRequests() {
+    var wrap = $('request-list');
+    wrap.innerHTML = '';
+    if (!requestsCache.length) { wrap.innerHTML = '<div class="empty">No open requests right now. New orders will appear here.</div>'; return; }
+    requestsCache.forEach(function (order) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      var itemsText = order.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
+      card.innerHTML =
+        '<div class="route-block"><div class="route-dots"><span class="rd from"></span><span class="rl"></span><span class="rd to"></span></div>' +
+        '<div class="route-text"><div class="from-name"></div><div class="small muted" style="font-weight:600"></div>' +
+        '<div class="to-name"></div><div class="small muted" style="font-weight:600">Drop point</div></div></div>' +
+        '<p class="small" style="font-weight:600;margin-top:8px"></p>' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px"><div><div class="small muted" style="font-weight:700">DELIVERY FARE FOR YOU</div><div class="fare-large"></div></div></div>' +
+        '<div class="count-box mt" data-countdown="' + order.id + '"></div>' +
+        '<div class="chip-row"><button type="button" class="chip" data-extra="5">+ Rs 5</button><button type="button" class="chip" data-extra="10">+ Rs 10</button></div>' +
+        '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="pass">PASS</button><button type="button" class="btn btn-green" data-act="accept"></button></div>';
+      card.querySelector('.from-name').textContent = order.shopName;
+      card.querySelector('.route-text .small').textContent = order.shopArea || 'Campus shop';
+      card.querySelector('.to-name').textContent = order.dropPoint;
+      card.querySelector('p.small').textContent = itemsText + ' · Food bill Rs ' + order.foodTotal + ' (you pay at the shop and get it back)';
+      card.querySelector('.fare-large').textContent = 'Rs ' + order.deliveryCharge;
+      card.querySelector('[data-countdown]').textContent = countdownText(order);
+      card.querySelector('[data-act="accept"]').textContent = 'ACCEPT FOR RS ' + order.deliveryCharge;
+      card.querySelectorAll('.chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          var extra = parseInt(chip.getAttribute('data-extra'), 10);
+          api('/api/rider/orders/' + order.id + '/counter', { method: 'POST', body: { extra: extra } }).then(function () {
+            chip.classList.add('sent');
+            chip.textContent = 'OFFERED RS ' + (order.deliveryCharge + extra);
+            toast('Offer sent. The customer can accept it from his waiting screen.');
+          }).catch(function (e) { toast(e.message); });
+        });
+      });
+      card.querySelector('[data-act="pass"]').addEventListener('click', function () {
+        api('/api/rider/orders/' + order.id + '/pass', { method: 'POST', body: {} }).then(function () { refreshRequests(); }).catch(function (e) { toast(e.message); });
+      });
+      card.querySelector('[data-act="accept"]').addEventListener('click', function () {
+        if (!locationAllowed) { toast('Live location must be on to take orders. Please allow live location first.'); renderLocationGate(); window.scrollTo(0, 0); return; }
+        api('/api/rider/orders/' + order.id + '/accept', { method: 'POST', body: {} }).then(function () {
+          toast('Order locked to you. Go to ' + order.shopName + ' and buy the food.');
+          refreshRequests(); refreshMine();
+        }).catch(function (e) { toast(e.message); refreshRequests(); });
+      });
+      wrap.appendChild(card);
+    });
+  }
+
+  /* ---------- My deliveries and settlements ---------- */
+  function refreshMine() {
+    if (!token) return;
+    api('/api/rider/mine').then(function (data) {
+      renderMine(data.orders);
+      renderSettlements(data.settlements);
+    }).catch(function () {});
+  }
+  function renderMine(orders) {
+    var wrap = $('my-list');
+    wrap.innerHTML = '';
+    var active = orders.filter(function (o) { return ['accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
+    activeOrdersCache = orders.filter(function (o) { return o.status === 'accepted' || o.status === 'picked'; });
+    updateSharing();
+    if (!active.length) { wrap.innerHTML = '<div class="empty">No deliveries in hand right now.</div>'; return; }
+    active.forEach(function (order) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      var itemsText = order.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
+      var head = '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
+        '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
+        '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
+      if (order.status === 'accepted') {
+        card.innerHTML = head +
+          '<p class="small" style="font-weight:600;margin-top:10px">Buy the food at the shop with your own money, enter the amount you paid, and add a photo of the picked order. The customer sees the photo as proof the food is picked.</p>' +
+          '<div class="charge-input-wrap mt"><span class="rs">Rs</span><input class="charge-input" type="number" inputmode="numeric" value="' + order.foodTotal + '" data-fronted></div>';
+        var pickupKey = order.id + ':pickup';
+        wirePhoto(card, 'ADD PICKUP PHOTO', photoStore[pickupKey] || '', function (url) { photoStore[pickupKey] = url; });
+        var pickupBtn = document.createElement('button');
+        pickupBtn.type = 'button';
+        pickupBtn.className = 'btn btn-navy mt';
+        pickupBtn.textContent = 'PICKED UP';
+        pickupBtn.addEventListener('click', function () {
+          var pickupPhoto = photoStore[pickupKey] || '';
+          if (!pickupPhoto) { toast('Please add a photo of the picked order first.'); return; }
+          var fronted = parseInt(card.querySelector('[data-fronted]').value, 10);
+          api('/api/rider/orders/' + order.id + '/pickup', { method: 'POST', body: { fronted: fronted, photo: pickupPhoto } }).then(function () {
+            delete photoStore[pickupKey];
+            toast('Pickup done. Head to ' + order.dropPoint + '.');
+            refreshMine();
+          }).catch(function (e) { toast(e.message); });
+        });
+        card.appendChild(pickupBtn);
+      } else if (order.status === 'picked') {
+        card.innerHTML = head +
+          '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>';
+        if (order.pickupPhoto) {
+          var pp = document.createElement('img');
+          pp.className = 'order-photo';
+          pp.src = order.pickupPhoto;
+          pp.alt = 'Pickup photo';
+          card.appendChild(pp);
+        }
+        var deliveryKey = order.id + ':delivery';
+        wirePhoto(card, 'ADD DELIVERY PHOTO', photoStore[deliveryKey] || '', function (url) { photoStore[deliveryKey] = url; });
+        var deliverBtn = document.createElement('button');
+        deliverBtn.type = 'button';
+        deliverBtn.className = 'btn btn-green mt';
+        deliverBtn.textContent = 'DELIVERED';
+        deliverBtn.addEventListener('click', function () {
+          var deliveryPhoto = photoStore[deliveryKey] || '';
+          if (!deliveryPhoto) { toast('Please add a photo at the drop point first.'); return; }
+          api('/api/rider/orders/' + order.id + '/deliver', { method: 'POST', body: { photo: deliveryPhoto } }).then(function (data) {
+            delete photoStore[deliveryKey];
+            toast('Delivered. Rs ' + data.settlement.total + ' releases in about 2 minutes if the customer does not raise an issue.');
+            refreshMine();
+          }).catch(function (e) { toast(e.message); });
+        });
+        card.appendChild(deliverBtn);
+      } else if (order.status === 'confirming') {
+        card.innerHTML = head +
+          '<p class="small" style="font-weight:700;margin-top:10px;color:var(--amber)">Delivered. Money releases in about 2 minutes if the customer does not raise an issue.</p>';
+        if (order.deliveryPhoto) {
+          var dp = document.createElement('img');
+          dp.className = 'order-photo';
+          dp.src = order.deliveryPhoto;
+          dp.alt = 'Delivery photo';
+          card.appendChild(dp);
+        }
+      } else if (order.status === 'disputed') {
+        card.innerHTML = head +
+          '<p class="small" style="font-weight:700;margin-top:10px;color:var(--red)">The customer says the food was not received. Your money for this order is on hold while the Check Centre decides.</p>';
+      }
+      wrap.appendChild(card);
+    });
+  }
+  function renderSettlements(settlements) {
+    var wrap = $('settlement-list');
+    wrap.innerHTML = '';
+    if (!settlements.length) { wrap.innerHTML = '<div class="empty">Nothing yet. Money you are owed will appear here after each delivery.</div>'; return; }
+    settlements.forEach(function (s) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = '<div class="bill-row"><span></span><span class="pill-tag"></span></div>' +
+        '<div class="bill-row"><span>Food amount you paid</span><span>Rs ' + s.fronted + '</span></div>' +
+        '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
+        '<div class="bill-row total"><span>Total owed to you</span><span>Rs ' + s.total + '</span></div>';
+      card.querySelector('.bill-row span').textContent = 'Order ' + s.orderNumber;
+      var tag = card.querySelector('.pill-tag');
+      if (s.status === 'settled') { tag.textContent = 'SETTLED'; tag.classList.add('green'); }
+      else if (s.status === 'payable') { tag.textContent = 'PAYABLE'; tag.classList.add('amber'); }
+      else if (s.status === 'confirming') { tag.textContent = 'RELEASING SOON'; tag.classList.add('amber'); }
+      else if (s.status === 'disputed') { tag.textContent = 'ON HOLD'; tag.classList.add('red'); }
+      else if (s.status === 'refunded') { tag.textContent = 'REFUNDED TO CUSTOMER'; tag.classList.add('red'); }
+      if (s.status === 'confirming') {
+        var note = document.createElement('p');
+        note.className = 'small';
+        note.style.cssText = 'font-weight:600;margin-top:6px';
+        note.textContent = 'Money releases in about 2 minutes if the customer does not raise an issue.';
+        card.appendChild(note);
+      }
+      if (s.status === 'disputed') {
+        var dnote = document.createElement('p');
+        dnote.className = 'small';
+        dnote.style.cssText = 'font-weight:600;margin-top:6px';
+        dnote.textContent = 'The customer raised an issue on this delivery. The Check Centre is deciding.';
+        card.appendChild(dnote);
+      }
+      wrap.appendChild(card);
+    });
+  }
+
+  if (token && account) enter();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+})();

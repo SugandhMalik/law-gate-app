@@ -2,130 +2,244 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JustEat, food delivery near you</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JustEat, campus food delivery</title>
+<meta name="description" content="Campus food delivery where you set the delivery price and student riders deliver.">
+<link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0077FF">
-<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="JustEat">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/images/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Holtwood+One+SC&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="/images/icon-192.png">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="topbar">
-  <div class="topbar-row">
-    <div>
-      <div class="brand">Just<span>Eat</span></div>
-      <div class="sub" id="locLine">Set your location to see restaurants near you</div>
-    </div>
-    <div class="flex">
-      <button class="pill-link" id="ordersBtn">My Orders</button>
-      <button class="pill-link" id="loginBtn">Log in</button>
-    </div>
-  </div>
-</div>
+<div class="phone">
 
-<div class="wrap">
-  <div id="msg"></div>
-
-  <!-- Location -->
-  <div class="card" id="locCard">
-    <h3>Your location</h3>
-    <p class="note">We only show restaurants within 3 km of you, so food reaches you fast.</p>
-    <div class="field">
-      <label>Choose a point</label>
-      <select id="locSelect"></select>
-    </div>
-    <button class="btn btn-ghost btn-small" id="geoBtn">Use my location</button>
+  <!-- 01 Splash -->
+  <div id="splash" class="splash">
+    <div class="wordmark">JUSTEAT</div>
+    <div class="tag">Campus food, delivered by students</div>
   </div>
 
-  <!-- Login -->
-  <div class="card hidden" id="loginCard">
-    <h3>Log in with your mobile number</h3>
-    <div class="field"><label>Your name</label><input id="liName" type="text" placeholder="Your full name"></div>
-    <div class="field"><label>Mobile number</label><input id="liMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
-    <button class="btn" id="liSend">Send code</button>
-    <div id="otpBox" class="hidden">
-      <div class="field"><label>Enter the code</label><input id="liOtp" type="tel" maxlength="4" placeholder="4 digit code"></div>
-      <p class="note" id="otpNote"></p>
-      <button class="btn btn-green" id="liVerify">Verify and log in</button>
+  <!-- 02 Login -->
+  <section id="screen-login" class="screen hidden">
+    <div class="login-top">
+      <div class="pill-behind"></div>
+      <div class="wordmark navy">JUSTEAT</div>
+      <p class="small muted mt" style="font-weight:600">Order from campus shops. You set the delivery price.</p>
     </div>
-  </div>
-
-  <!-- Home -->
-  <div id="homeView">
-    <div class="card">
-      <div class="field"><label>Search dishes or restaurants</label><input id="searchBox" type="text" placeholder="Try dosa, rolls, paneer"></div>
-      <div class="toolbar" id="cuisineChips"></div>
-      <div class="flex" style="flex-wrap:wrap">
-        <button class="chip" id="vegChip">Pure veg only</button>
-        <select id="sortSel" style="padding:8px;border:1.5px solid var(--border);border-radius:999px">
-          <option value="default">Sort: Recommended</option>
-          <option value="rating">Sort: Rating, high to low</option>
-          <option value="costLow">Sort: Cost, low to high</option>
-          <option value="costHigh">Sort: Cost, high to low</option>
-          <option value="time">Sort: Delivery time, fast first</option>
-        </select>
+    <div class="login-panel">
+      <div class="toggle">
+        <button id="toggle-customer" class="active" type="button">CUSTOMER</button>
+        <button id="toggle-rider" type="button">RIDER</button>
       </div>
-      <p class="note mt">New restaurants show a New tag. A rating appears once a restaurant has 50 ratings, and after that the higher rating comes first.</p>
+      <input id="login-name" class="pill-input" type="text" placeholder="NAME" autocomplete="name">
+      <input id="login-mobile" class="pill-input" type="tel" inputmode="numeric" maxlength="10" placeholder="MOBILE NO.">
+      <div id="login-code-row" class="hidden">
+        <input id="login-code" class="pill-input" type="tel" inputmode="numeric" maxlength="6" placeholder="6 DIGIT CODE">
+      </div>
+      <button id="login-send" class="btn btn-navy" type="button">SEND CODE</button>
+      <button id="login-verify" class="btn btn-white hidden" type="button">LOGIN / SIGNUP</button>
+      <div id="login-demo" class="small center hidden" style="margin-top:10px;font-weight:700"></div>
+      <div id="login-error" class="error-text"></div>
+      <div class="or-line">OR</div>
+      <p class="small center" style="color:rgba(255,255,255,0.85);font-weight:600">New here? Send a code and you are in. No password needed.</p>
     </div>
-    <div id="restList"></div>
-    <p class="note center mt">Own a restaurant? <a href="/join">Join JustEat</a>. Joining and listing are free.</p>
-  </div>
+  </section>
 
-  <!-- Restaurant -->
-  <div id="restView" class="hidden"></div>
+  <!-- 03 Location -->
+  <section id="screen-location" class="screen hidden">
+    <div id="loc-map" class="gmap hidden"></div>
+    <div class="map-graphic" id="loc-cssmap">
+      <div class="road" style="left:-20px;top:110px;width:120%;height:14px;transform:rotate(-14deg)"></div>
+      <div class="road" style="left:60px;top:-20px;width:14px;height:120%;transform:rotate(10deg)"></div>
+      <div class="map-label" style="left:18px;top:26px">Hostels</div>
+      <div class="map-label" style="left:44%;top:24px">Gate Parking</div>
+      <div class="map-label" style="left:24px;bottom:66px">University Health Center</div>
+      <div class="map-label" style="right:26px;bottom:30px">PG</div>
+      <div class="map-pin me" style="left:46%;top:56%"><div class="dot"></div><div class="pin-name">You</div></div>
+      <div class="map-pin" style="left:20%;top:38%"><div class="dot"></div><div class="pin-name">Hostel Block</div></div>
+      <div class="map-pin" style="left:74%;top:34%"><div class="dot"></div><div class="pin-name">Food Street</div></div>
+      <div class="map-pin" style="left:82%;top:66%"><div class="dot"></div><div class="pin-name">Main Gate</div></div>
+    </div>
+    <div class="pad">
+      <h2 style="font-size:20px">Deliver to</h2>
+      <p class="small muted" style="margin:4px 0 14px;font-weight:600">Pick the point where the rider will meet you.</p>
+      <button id="loc-myloc" class="btn btn-ghost" type="button" style="margin-bottom:12px">USE MY LOCATION</button>
+      <div id="point-list"></div>
+      <button id="point-confirm" class="btn btn-navy mt" type="button">CONFIRM LOCATION</button>
+    </div>
+  </section>
 
-  <!-- Cart and checkout -->
-  <div id="cartView" class="hidden"></div>
+  <!-- Main area -->
+  <section id="screen-main" class="screen hidden">
+    <div class="grad-header">
+      <div class="row">
+        <div class="wordmark small">JUSTEAT</div>
+        <div style="text-align:right">
+          <div class="deliver-label">Deliver to</div>
+          <div class="deliver-point" id="header-point">Hostel Block</div>
+          <button class="change-link" id="header-change" type="button">Tap to change Location</button>
+        </div>
+      </div>
+    </div>
 
-  <!-- Orders -->
-  <div id="ordersView" class="hidden"></div>
+    <!-- 04 Menu -->
+    <div id="view-menu">
+      <div class="pad" style="padding-bottom:0">
+        <input id="search" class="search-box" type="text" placeholder="Search shops or dishes">
+      </div>
+      <div class="cat-row" id="cat-row"></div>
+      <div class="pad" id="shop-list" style="padding-top:8px"></div>
+    </div>
 
-  <!-- Profile -->
-  <div id="profileView" class="hidden"></div>
+    <!-- 05 Shop Menu -->
+    <div id="view-shop" class="hidden">
+      <img id="shop-photo" alt="Shop photo" style="width:100%;height:170px;object-fit:cover;display:block">
+      <div class="pad">
+        <h2 id="shop-name" style="font-size:21px"></h2>
+        <p id="shop-tag" class="small muted" style="font-weight:600;margin:3px 0 14px"></p>
+        <div id="dish-list"></div>
+      </div>
+      <button id="cart-bar" class="cart-bar hidden" type="button"><span id="cart-text">0 Items Added</span><span>Order Now</span></button>
+    </div>
 
-  <!-- Setting -->
-  <div id="settingView" class="hidden"></div>
+    <!-- 06 Pay Order -->
+    <div id="view-pay" class="hidden">
+      <div class="pad">
+        <div class="items-from">Items From</div>
+        <div class="shop-big" id="pay-shop-name"></div>
+        <div class="card">
+          <div id="pay-items"></div>
+          <div class="bill-row total"><span>Total with delivery</span><span id="pay-grand"></span></div>
+        </div>
+        <h3 style="font-size:16px;margin:16px 0 8px">Put the Price to pay for delivery</h3>
+        <div class="charge-input-wrap"><span class="rs">Rs</span><input id="pay-charge" class="charge-input" type="number" inputmode="numeric" min="15" max="300"></div>
+        <p class="small muted mt" style="font-weight:600">Suggested Delivery Charge <b id="pay-suggest" style="color:var(--navy-text)"></b> <span id="pay-suggest-note"></span></p>
+        <div class="green-note">Minimum Delivery charge is 15rs for this delivery</div>
+        <p class="small" style="font-weight:600">Pay the Delivery price decided to delivery person when the food is delivered</p>
+        <div class="rule-note">Cancellation rule: you can cancel and get a full refund only until a rider accepts your order. Once a rider accepts, the order cannot be cancelled and no refund is given.</div>
+        <div id="pay-error" class="error-text"></div>
+        <button id="pay-now" class="btn btn-navy mt" type="button">PAY AND FIND A RIDER</button>
+        <button id="pay-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
+      </div>
+    </div>
+
+    <!-- 07 Waiting For Rider -->
+    <div id="view-waiting" class="hidden">
+      <div class="waiting-panel">
+        <div class="small" style="font-weight:800;letter-spacing:1px">LOOKING FOR A RIDER</div>
+        <div class="fare" id="wait-fare">Rs 0</div>
+        <div class="round-timer" id="wait-timer">Round ends in 1:00</div>
+        <div class="held-line">Payment held safely until delivery</div>
+        <div class="small" style="opacity:0.9;font-weight:600;margin-top:4px">Repeats until a rider accepts</div>
+        <div id="wait-raise-wrap" class="hidden" style="margin-top:16px">
+          <p class="small" style="font-weight:700;margin-bottom:8px">No rider yet. A higher price usually gets a rider faster.</p>
+          <button id="wait-raise" class="btn btn-white" type="button">INCREASE BY RS 5</button>
+        </div>
+      </div>
+      <div class="pad" style="padding-top:0">
+        <div id="wait-counters"></div>
+        <div class="card">
+          <h3>Your order</h3>
+          <div id="wait-items"></div>
+          <div class="bill-row total"><span>You paid</span><span id="wait-paid"></span></div>
+        </div>
+        <button id="wait-cancel" class="btn btn-red" type="button">CANCEL AND GET REFUND</button>
+        <p class="small muted center mt" style="font-weight:600">Full refund because no rider has accepted yet.</p>
+      </div>
+    </div>
+
+    <!-- 08 Tracking -->
+    <div id="view-tracking" class="hidden">
+      <div id="track-map" class="gmap track hidden"></div>
+      <div class="map-graphic" id="track-cssmap" style="height:190px;border-radius:0">
+        <div class="road" style="left:-20px;top:80px;width:120%;height:12px;transform:rotate(-10deg)"></div>
+        <div class="map-label" style="left:18px;top:22px">Hostels</div>
+        <div class="map-label" style="right:20px;top:52px">Gate Parking</div>
+        <div class="map-pin" style="left:26%;top:52%"><div class="dot"></div><div class="pin-name" id="track-pin-shop">Shop</div></div>
+        <div class="map-pin rider-pin hidden" id="track-rider-pin" style="left:26%;top:52%"><div class="dot"></div><div class="pin-name">Rider</div></div>
+        <div class="map-pin me" style="left:74%;top:62%"><div class="dot"></div><div class="pin-name">Deliver Here</div></div>
+        <div class="map-label" id="track-map-status" style="left:50%;bottom:16px;transform:translateX(-50%);font-size:12px;color:#fff">Delivery accepted</div>
+      </div>
+      <div class="pad">
+        <div class="card">
+          <h3 id="track-title">Order on the way</h3>
+          <p class="small muted" style="font-weight:600" id="track-rider-line"></p>
+          <ul class="steps" id="track-steps"></ul>
+        </div>
+        <div id="track-location" class="card hidden">
+          <h3>Rider location</h3>
+          <p class="small" style="font-weight:600" id="track-location-text"></p>
+        </div>
+        <div id="track-pickup-photo" class="card hidden">
+          <h3>Your food is picked</h3>
+          <p class="small muted" style="font-weight:600">Your rider sent this photo at pickup.</p>
+          <img id="track-pickup-img" class="order-photo" alt="Photo of your picked order">
+        </div>
+        <div id="track-confirm" class="card hidden">
+          <h3>Delivered. One quick check</h3>
+          <p class="small" style="font-weight:600">Your rider sent this photo at delivery. If you got your food, you do not need to do anything. The rider is paid when this short wait ends.</p>
+          <img id="track-delivery-img" class="order-photo" alt="Photo of your delivered order">
+          <div class="confirm-count" id="track-confirm-left">2:00</div>
+          <p class="small muted" style="font-weight:600">Time left to raise an issue</p>
+          <button id="track-not-received" class="btn btn-red mt" type="button">I DID NOT RECEIVE MY FOOD</button>
+        </div>
+        <div id="track-disputed" class="rule-note hidden">You told us the food did not reach you. The rider payment is on hold while the Check Centre looks at it.</div>
+        <div id="track-refunded" class="rule-note hidden">This order was refunded to you by the Check Centre.</div>
+        <div id="track-done" class="green-note hidden">Delivered. The rider has received the food amount plus your full delivery charge. Enjoy your meal.</div>
+        <button id="track-home" class="btn btn-navy mt" type="button">BACK TO MENU</button>
+      </div>
+    </div>
+
+    <!-- Profile -->
+    <div id="view-profile" class="hidden">
+      <div class="pad">
+        <div class="card">
+          <h3 id="profile-name"></h3>
+          <p class="small muted" style="font-weight:600" id="profile-mobile"></p>
+        </div>
+        <h3 style="font-size:16px;margin:6px 0 10px">My Orders</h3>
+        <div id="profile-orders"></div>
+        <button id="profile-logout" class="btn btn-ghost mt" type="button">LOGOUT</button>
+      </div>
+    </div>
+
+    <!-- Setting -->
+    <div id="view-setting" class="hidden">
+      <div class="pad">
+        <div class="card">
+          <h3>Delivery point</h3>
+          <p class="small muted" style="font-weight:600">Your food is delivered to <b id="setting-point"></b>.</p>
+          <button id="setting-change" class="btn btn-navy mt" type="button">CHANGE LOCATION</button>
+        </div>
+        <div class="card">
+          <h3>How JustEat works</h3>
+          <p class="small" style="font-weight:600;line-height:1.55">You order from a campus shop and set your own delivery price. Student riders nearby can accept your price or offer a higher one. Your payment stays safely held until the food is delivered. The rider buys your food at the shop with his own money and gets that amount plus your full delivery charge back on delivery.</p>
+        </div>
+        <div class="card">
+          <h3>About</h3>
+          <p class="small muted" style="font-weight:600">JustEat campus delivery. Made for students, run by students.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="nav-space"></div>
+  </section>
+
+  <nav id="bottomnav" class="bottomnav hidden">
+    <button data-nav="location" type="button"><span class="ic">◎</span><span class="lb">Location</span></button>
+    <button data-nav="menu" type="button" class="active"><span class="ic">▦</span><span class="lb">Menu</span></button>
+    <button data-nav="profile" type="button"><span class="ic">◉</span><span class="lb">Profile</span></button>
+    <button data-nav="setting" type="button"><span class="ic">⚙</span><span class="lb">Setting</span></button>
+  </nav>
+
 </div>
-
-<nav class="bottomnav" id="bottomNav">
-  <button data-nav="location" class="on">
-    <svg viewBox="0 0 24 24"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
-    <span class="nav-lbl">Location</span>
-  </button>
-  <button data-nav="menu">
-    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-    <span class="nav-lbl">Menu</span>
-  </button>
-  <button data-nav="profile">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg>
-    <span class="nav-lbl">Profile</span>
-  </button>
-  <button data-nav="setting">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></svg>
-    <span class="nav-lbl">Setting</span>
-  </button>
-</nav>
-
-<div class="cartbar" id="cartBar">
-  <div class="inner">
-    <div><strong id="cartBarText"></strong><div class="small" style="color:#BFD2EA">Prices include GST</div></div>
-    <button id="cartBarBtn">View cart</button>
-  </div>
-</div>
-
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/maps.js"></script>
 <script src="/app.js"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
-}
-</script>
 </body>
 </html>

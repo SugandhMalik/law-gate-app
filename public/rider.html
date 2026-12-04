@@ -2,83 +2,98 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>JustEat Rider, student delivery partners</title>
-<meta name="theme-color" content="#0077FF">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="JustEat">
+<meta name="description" content="Deliver food on campus with JustEat. Accept the price or offer yours.">
 <link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0077FF">
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/images/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Holtwood+One+SC&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JustEat">
+<link rel="icon" type="image/png" href="/images/icon-192.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="topbar">
-  <div class="topbar-row">
-    <div>
-      <div class="brand">Just<span>Eat</span> Rider</div>
-      <div class="sub">For student delivery partners</div>
+<div class="phone">
+
+  <section id="rider-login" class="screen">
+    <div class="login-top">
+      <div class="pill-behind"></div>
+      <div class="wordmark navy">JUSTEAT</div>
+      <p class="small muted mt" style="font-weight:600">Deliver on campus. Earn the full delivery charge.</p>
     </div>
-    <button class="pill-link hidden" id="logoutBtn">Log out</button>
-  </div>
-</div>
-
-<div class="wrap">
-  <div id="rmsg"></div>
-
-  <div id="authView">
-    <div class="card">
-      <h3>Sign up as a delivery partner</h3>
-      <p class="note">Any student can sign up. Before every pickup you record a short live verification clip from your camera, so the platform knows the food is with the right person.</p>
-      <div class="field"><label>Full name</label><input id="rgName" type="text" placeholder="Your full name"></div>
-      <div class="field"><label>Mobile number</label><input id="rgMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
-      <div class="field"><label>Student ID</label><input id="rgSid" type="text" placeholder="Your student ID"></div>
-      <div class="field"><label>College</label><input id="rgCollege" type="text" placeholder="Your college name"></div>
-      <div class="field"><label>Enrolment face photo, taken live</label>
-        <video id="rgVideo" class="cam hidden" autoplay playsinline muted></video>
-        <img id="rgPhoto" class="enrol hidden" alt="Your enrolment face photo">
-        <div class="flex mt">
-          <button class="btn btn-ghost btn-small" id="rgCamBtn">Start camera</button>
-          <button class="btn btn-small hidden" id="rgSnapBtn" style="width:auto">Capture photo</button>
-        </div>
-        <p class="note mt">Your face photo is captured at sign up. At pickup time you record a fresh live clip for that order. The two are matched by the Check Centre team in this phase.</p>
+    <div class="login-panel">
+      <div class="toggle">
+        <button id="toggle-customer" type="button">CUSTOMER</button>
+        <button id="toggle-rider" class="active" type="button">RIDER</button>
       </div>
-      <button class="btn btn-green" id="rgBtn">Sign up</button>
+      <input id="login-name" class="pill-input" type="text" placeholder="NAME" autocomplete="name">
+      <input id="login-mobile" class="pill-input" type="tel" inputmode="numeric" maxlength="10" placeholder="MOBILE NO.">
+      <div id="login-code-row" class="hidden">
+        <input id="login-code" class="pill-input" type="tel" inputmode="numeric" maxlength="6" placeholder="6 DIGIT CODE">
+      </div>
+      <button id="login-send" class="btn btn-navy" type="button">SEND CODE</button>
+      <button id="login-verify" class="btn btn-white hidden" type="button">LOGIN / SIGNUP</button>
+      <div id="login-demo" class="small center hidden" style="margin-top:10px;font-weight:700"></div>
+      <div id="login-error" class="error-text"></div>
     </div>
-    <div class="card">
-      <h3>Already signed up?</h3>
-      <div class="field"><label>Mobile number</label><input id="lgMobile" type="tel" maxlength="10" placeholder="10 digit mobile number"></div>
-      <button class="btn" id="lgBtn">Log in</button>
-    </div>
-  </div>
+  </section>
 
-  <div id="mainView" class="hidden">
-    <div class="card">
-      <h3 id="helloLine">Hello</h3>
-      <div class="field"><label>Your area point</label><select id="riderLoc"></select></div>
-      <p class="note">Open requests are food requests from shops within 3 km of your point. You pay the shop from your own pocket, and after the customer confirms delivery with the code, you get the order amount plus the delivery charge.</p>
+  <section id="rider-main" class="screen hidden">
+    <div class="grad-header">
+      <div class="row">
+        <div class="wordmark small">JUSTEAT</div>
+        <div style="text-align:right">
+          <div class="deliver-label">Rider</div>
+          <div class="deliver-point" id="rider-name">Rider</div>
+        </div>
+      </div>
     </div>
-    <div class="tabs">
-      <button id="tabReq" class="on">Open requests</button>
-      <button id="tabMine">My deliveries</button>
-      <button id="tabEarn">My earnings</button>
+
+    <div class="pad">
+      <div class="card">
+        <h3>Verification</h3>
+        <p class="small muted" style="font-weight:600;line-height:1.5">To take orders, send your student ID number, Aadhaar number and PAN card number with a short live selfie video, 3 to 4 seconds. A person from the JustEat team checks them by hand. No pickup opens until you are approved.</p>
+        <div id="verify-status" class="verify-status none mt">Not submitted yet</div>
+        <div id="verify-docs" class="hidden"></div>
+        <div id="verify-form">
+          <input id="doc-student" class="doc-input" type="text" placeholder="STUDENT ID NUMBER" autocomplete="off">
+          <input id="doc-aadhaar" class="doc-input" type="tel" inputmode="numeric" maxlength="12" placeholder="AADHAAR NUMBER (12 DIGITS)">
+          <input id="doc-pan" class="doc-input" type="text" maxlength="10" placeholder="PAN CARD NUMBER" autocomplete="off" style="text-transform:uppercase">
+          <video id="clip-preview" class="clip-preview mt hidden" autoplay muted playsinline></video>
+          <div id="clip-progress" class="hidden">
+            <div class="progress-track"><div class="progress-fill" id="clip-fill"></div></div>
+            <p class="small muted" style="font-weight:700">Recording. Look at the camera.</p>
+          </div>
+          <button id="clip-record" class="btn btn-ghost mt" type="button">RECORD SELFIE VIDEO</button>
+          <p id="clip-done" class="small hidden" style="font-weight:700;color:var(--green);margin-top:8px">Selfie video recorded.</p>
+          <div id="verify-error" class="error-text"></div>
+          <button id="verify-submit" class="btn btn-navy mt" type="button">SUBMIT FOR CHECKING</button>
+        </div>
+      </div>
+
+      <div class="card" id="location-card">
+        <h3>Live location</h3>
+        <p class="small muted" style="font-weight:600;line-height:1.5">Live location must be on to take orders. After pickup, customers watch your position on the map, and the Check Centre can see your delivery too.</p>
+        <div id="location-status" class="verify-status none mt">Checking location permission</div>
+        <button id="location-allow" class="btn btn-navy mt hidden" type="button">ALLOW LIVE LOCATION</button>
+      </div>
+
+      <h3 style="font-size:16px;margin:8px 0 10px">New requests</h3>
+      <div id="request-list"></div>
+
+      <h3 style="font-size:16px;margin:18px 0 10px">My deliveries</h3>
+      <div id="my-list"></div>
+
+      <h3 style="font-size:16px;margin:18px 0 10px">Money owed to me</h3>
+      <div id="settlement-list"></div>
+
+      <button id="rider-logout" class="btn btn-ghost mt" type="button">LOGOUT</button>
+      <div style="height:20px"></div>
     </div>
-    <div id="reqView"></div>
-    <div id="mineView" class="hidden"></div>
-    <div id="earnView" class="hidden"></div>
-  </div>
+  </section>
+
 </div>
-
 <script src="/rider.js"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
-}
-</script>
 </body>
 </html>
