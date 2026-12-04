@@ -32,10 +32,6 @@
       <p class="small muted mt" style="font-weight:600">Order from campus shops. You set the delivery price.</p>
     </div>
     <div class="login-panel">
-      <div class="toggle">
-        <button id="toggle-customer" class="active" type="button">CUSTOMER</button>
-        <button id="toggle-rider" type="button">RIDER</button>
-      </div>
       <input id="login-name" class="pill-input" type="text" placeholder="NAME" autocomplete="name">
       <input id="login-mobile" class="pill-input" type="tel" inputmode="numeric" maxlength="10" placeholder="MOBILE NO.">
       <div id="login-code-row" class="hidden">
@@ -50,27 +46,52 @@
     </div>
   </section>
 
-  <!-- 03 Location -->
-  <section id="screen-location" class="screen hidden">
-    <div id="loc-map" class="gmap hidden"></div>
-    <div class="map-graphic" id="loc-cssmap">
-      <div class="road" style="left:-20px;top:110px;width:120%;height:14px;transform:rotate(-14deg)"></div>
-      <div class="road" style="left:60px;top:-20px;width:14px;height:120%;transform:rotate(10deg)"></div>
-      <div class="map-label" style="left:18px;top:26px">Hostels</div>
-      <div class="map-label" style="left:44%;top:24px">Gate Parking</div>
-      <div class="map-label" style="left:24px;bottom:66px">University Health Center</div>
-      <div class="map-label" style="right:26px;bottom:30px">PG</div>
-      <div class="map-pin me" style="left:46%;top:56%"><div class="dot"></div><div class="pin-name">You</div></div>
-      <div class="map-pin" style="left:20%;top:38%"><div class="dot"></div><div class="pin-name">Hostel Block</div></div>
-      <div class="map-pin" style="left:74%;top:34%"><div class="dot"></div><div class="pin-name">Food Street</div></div>
-      <div class="map-pin" style="left:82%;top:66%"><div class="dot"></div><div class="pin-name">Main Gate</div></div>
+  <!-- 03 Location: the map stays open in the background, the blue sheet
+       in front carries Sam's three tabs, Hostels, PG and Map. -->
+  <section id="screen-location" class="screen loc-screen hidden">
+    <div class="loc-mapwrap">
+      <div id="loc-map" class="gmap locmap hidden"></div>
+      <div class="map-graphic locmap" id="loc-cssmap">
+        <div class="road" style="left:-20px;top:110px;width:120%;height:14px;transform:rotate(-14deg)"></div>
+        <div class="road" style="left:60px;top:-20px;width:14px;height:120%;transform:rotate(10deg)"></div>
+        <div class="map-label" style="left:18px;top:26px">Hostels</div>
+        <div class="map-label" style="left:44%;top:24px">Gate Parking</div>
+        <div class="map-label" style="left:24px;bottom:66px">University Health Center</div>
+        <div class="map-label" style="right:26px;bottom:30px">PG</div>
+        <div class="map-pin me" style="left:46%;top:56%"><div class="dot"></div><div class="pin-name">You</div></div>
+        <div class="map-pin" style="left:20%;top:38%"><div class="dot"></div><div class="pin-name">Hostel Block</div></div>
+        <div class="map-pin" style="left:74%;top:34%"><div class="dot"></div><div class="pin-name">Food Street</div></div>
+        <div class="map-pin" style="left:82%;top:66%"><div class="dot"></div><div class="pin-name">Main Gate</div></div>
+      </div>
+      <div id="loc-centre-pin" class="centre-pin hidden">
+        <div class="deliver-pill">DELIVER HERE</div>
+        <div class="centre-dot"></div>
+      </div>
     </div>
-    <div class="pad">
-      <h2 style="font-size:20px">Deliver to</h2>
-      <p class="small muted" style="margin:4px 0 14px;font-weight:600">Pick the point where the rider will meet you.</p>
-      <button id="loc-myloc" class="btn btn-ghost" type="button" style="margin-bottom:12px">USE MY LOCATION</button>
-      <div id="point-list"></div>
-      <button id="point-confirm" class="btn btn-navy mt" type="button">CONFIRM LOCATION</button>
+    <div class="loc-sheet" id="loc-sheet">
+      <div class="sheet-title">WHERE DO YOU WANT IT TO BE DELIVERED</div>
+      <div class="seg-control" id="loc-seg">
+        <button type="button" data-loctab="hostels" class="active">HOSTELS</button>
+        <button type="button" data-loctab="pg">PG</button>
+        <button type="button" data-loctab="map">MAP</button>
+      </div>
+      <div id="loctab-hostels" class="sheet-extra">
+        <input id="hostel-search" class="loc-search" type="text" placeholder="SEARCH HOSTEL NAME" autocomplete="off">
+        <div class="hostel-grid">
+          <div class="hostel-col" id="hostel-col-bh"></div>
+          <div class="hostel-col" id="hostel-col-gh"></div>
+        </div>
+      </div>
+      <div id="loctab-pg" class="sheet-extra hidden">
+        <input id="pg-search" class="loc-search" type="text" placeholder="SEARCH PG NAME" autocomplete="off">
+        <div class="pg-list" id="pg-list"></div>
+      </div>
+      <div id="loctab-map" class="sheet-extra hidden">
+        <p class="small center" style="color:#fff;font-weight:600">Move the map so the pin sits where you want the food delivered, then confirm.</p>
+      </div>
+      <button id="loc-gate-btn" class="btn btn-white sheet-extra hidden" type="button" style="margin-top:12px">GET FOOD FROM THE MAIN GATE</button>
+      <button id="loc-myloc" class="btn btn-ghost sheet-extra" type="button" style="margin-top:12px">USE MY LOCATION</button>
+      <button id="point-confirm" class="btn btn-white" type="button" style="margin-top:12px">CONFIRM LOCATION</button>
     </div>
   </section>
 
@@ -78,7 +99,7 @@
   <section id="screen-main" class="screen hidden">
     <div class="grad-header">
       <div class="row">
-        <div class="wordmark small">JUSTEAT</div>
+        <button id="logo-notif" class="wordmark small logo-btn" type="button" aria-label="Notifications">JUSTEAT<span id="notif-badge" class="logo-badge hidden">0</span></button>
         <div style="text-align:right">
           <div class="deliver-label">Deliver to</div>
           <div class="deliver-point" id="header-point">Hostel Block</div>
@@ -89,11 +110,67 @@
 
     <!-- 04 Menu -->
     <div id="view-menu">
+      <div class="pad" id="gate-card-wrap" style="padding-bottom:0">
+        <div id="gate-card" class="card hidden" style="border:2px solid var(--blue);margin-bottom:0">
+          <h3>Getting food from Zomato or Swiggy?</h3>
+          <p class="small" style="font-weight:600;line-height:1.5">Their delivery person stops at the Campus Main Gate. A verified student rider can collect your food there and bring it to your hostel.</p>
+          <p class="small" id="gate-card-status" style="font-weight:700;margin-top:6px"></p>
+          <button id="gate-card-btn" class="btn btn-navy mt" type="button">RAISE A MAIN GATE PICKUP</button>
+        </div>
+      </div>
       <div class="pad" style="padding-bottom:0">
         <input id="search" class="search-box" type="text" placeholder="Search shops or dishes">
       </div>
       <div class="cat-row" id="cat-row"></div>
       <div class="pad" id="shop-list" style="padding-top:8px"></div>
+    </div>
+
+    <!-- Delivery: the delivery partner block, then my own deliveries.
+         One app and one login: a customer becomes a partner inside
+         this screen. -->
+    <div id="view-delivery" class="hidden">
+      <div class="pad">
+        <div class="partner-block">
+          <div class="partner-title">DELIVERY PARTNER</div>
+          <button id="partner-mode" class="rider-mode off" type="button" aria-pressed="false">
+            <span class="rm-text">RIDER MODE</span>
+            <span class="rm-knob"></span>
+          </button>
+          <p class="small" id="partner-status" style="font-weight:600;line-height:1.55;margin-top:12px"></p>
+
+          <div id="partner-join">
+            <p class="small" style="font-weight:600;line-height:1.55;margin-top:10px">Earn by delivering food on campus. Send your documents and a short selfie video. The Check Centre checks them, and once you are approved you can switch rider mode on and take requests.</p>
+            <div id="partner-form">
+              <input id="doc-student" class="doc-input on-dark" type="text" placeholder="STUDENT ID NUMBER" autocomplete="off">
+              <input id="doc-aadhaar" class="doc-input on-dark" type="tel" inputmode="numeric" maxlength="12" placeholder="AADHAAR NUMBER, 12 DIGITS">
+              <input id="doc-pan" class="doc-input on-dark" type="text" maxlength="10" placeholder="PAN CARD NUMBER" autocomplete="off" style="text-transform:uppercase">
+              <video id="clip-preview" class="clip-preview hidden" autoplay muted playsinline></video>
+              <div id="clip-progress" class="hidden"><div class="progress-track"><div class="progress-fill" id="clip-fill"></div></div></div>
+              <button id="clip-record" class="btn btn-white mt" type="button">RECORD SELFIE VIDEO, 3 TO 4 SECONDS</button>
+              <p class="small hidden" id="clip-done" style="font-weight:700;margin-top:8px"></p>
+              <p class="small hidden" id="verify-docs" style="font-weight:600;margin-top:10px;line-height:1.6"></p>
+              <div id="verify-error" class="error-text on-dark"></div>
+              <button id="verify-submit" class="btn btn-white mt" type="button">SEND FOR CHECKING</button>
+            </div>
+          </div>
+
+          <div id="partner-work" class="hidden">
+            <div id="location-status" class="verify-status mt"></div>
+            <button id="location-allow" class="btn btn-white mt hidden" type="button">ALLOW LIVE LOCATION</button>
+            <h3 class="partner-h">New requests</h3>
+            <div id="request-list"></div>
+            <h3 class="partner-h">Deliveries in hand</h3>
+            <div id="my-list"></div>
+            <h3 class="partner-h">Money owed to me</h3>
+            <div id="settlement-list"></div>
+          </div>
+        </div>
+
+        <h3 style="font-size:16px;margin:18px 0 10px">My deliveries</h3>
+        <div id="delivery-list"></div>
+        <button id="delivery-order-btn" class="btn btn-navy mt" type="button">ORDER FOOD</button>
+        <button id="delivery-gate-btn" class="btn btn-ghost mt" type="button">GET FOOD FROM THE MAIN GATE</button>
+      </div>
     </div>
 
     <!-- 05 Shop Menu -->
@@ -125,6 +202,27 @@
         <div id="pay-error" class="error-text"></div>
         <button id="pay-now" class="btn btn-navy mt" type="button">PAY AND FIND A RIDER</button>
         <button id="pay-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
+      </div>
+    </div>
+
+    <!-- 06b Main Gate Pickup -->
+    <div id="view-gate" class="hidden">
+      <div class="pad">
+        <div class="items-from">Main Gate Pickup</div>
+        <div class="shop-big">Food from Zomato or Swiggy, brought in for you</div>
+        <div class="card">
+          <p class="small" style="font-weight:600;line-height:1.55">A verified student rider collects your food from the delivery person at the Campus Main Gate and brings it to your hostel. You pay only the delivery charge here. Your food bill stays between you and Zomato or Swiggy.</p>
+          <div class="bill-row total"><span>Deliver to</span><span id="gate-drop"></span></div>
+        </div>
+        <input id="gate-note" class="doc-input" type="text" maxlength="140" placeholder="WHAT IS ARRIVING, FOR EXAMPLE 1 PIZZA FROM ZOMATO" style="margin-top:0">
+        <h3 style="font-size:16px;margin:16px 0 8px">Put the Price to pay for delivery</h3>
+        <div class="charge-input-wrap"><span class="rs">Rs</span><input id="gate-charge" class="charge-input" type="number" inputmode="numeric" min="15" max="300" value="30"></div>
+        <div class="green-note">Minimum Delivery charge is 15rs for this delivery</div>
+        <p class="small" style="font-weight:600">The rider gets the full delivery charge. If the delivery person at the gate asks for a handover code, your rider will ask you for it in the app at pickup time.</p>
+        <div class="rule-note">Cancellation rule: you can cancel and get a full refund only until a rider accepts your request. Once a rider accepts, the request cannot be cancelled and no refund is given.</div>
+        <div id="gate-error" class="error-text"></div>
+        <button id="gate-now" class="btn btn-navy mt" type="button">PAY AND FIND A RIDER</button>
+        <button id="gate-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
       </div>
     </div>
 
@@ -175,6 +273,19 @@
           <h3>Rider location</h3>
           <p class="small" style="font-weight:600" id="track-location-text"></p>
         </div>
+        <div id="track-deadline" class="card hidden">
+          <h3>Drop deadline</h3>
+          <p class="small" style="font-weight:600;line-height:1.55" id="track-deadline-text"></p>
+        </div>
+        <div id="track-code" class="card hidden">
+          <h3>Your rider needs the handover code</h3>
+          <p class="small" style="font-weight:600;line-height:1.55">Your rider is at the Campus Main Gate. Please send the code that Zomato or Swiggy gave you for this order, so their delivery person hands the food over.</p>
+          <div id="track-code-form">
+            <input id="track-code-input" class="doc-input" type="text" maxlength="12" placeholder="HANDOVER CODE" autocomplete="off">
+            <button id="track-code-send" class="btn btn-navy mt" type="button">SEND CODE TO RIDER</button>
+          </div>
+          <p class="small hidden" id="track-code-sent" style="font-weight:700;color:var(--green);margin-top:8px">Code sent. Your rider can now collect the food.</p>
+        </div>
         <div id="track-pickup-photo" class="card hidden">
           <h3>Your food is picked</h3>
           <p class="small muted" style="font-weight:600">Your rider sent this photo at pickup.</p>
@@ -208,9 +319,25 @@
       </div>
     </div>
 
+    <!-- Notifications -->
+    <div id="view-notifications" class="hidden">
+      <div class="pad">
+        <h3 style="font-size:16px;margin:6px 0 10px">Notifications</h3>
+        <div id="notif-list"></div>
+        <button id="notif-back" class="btn btn-ghost mt" type="button">BACK TO MENU</button>
+      </div>
+    </div>
+
     <!-- Setting -->
     <div id="view-setting" class="hidden">
       <div class="pad">
+        <button id="setting-notif" class="setting-row" type="button">
+          <span class="setting-row-text">
+            <span class="setting-row-title">Notifications</span>
+            <span class="small muted" style="font-weight:600">New food requests and main gate pickups</span>
+          </span>
+          <span id="setting-notif-count" class="notif-count hidden">0</span>
+        </button>
         <div class="card">
           <h3>Delivery point</h3>
           <p class="small muted" style="font-weight:600">Your food is delivered to <b id="setting-point"></b>.</p>
@@ -233,6 +360,7 @@
   <nav id="bottomnav" class="bottomnav hidden">
     <button data-nav="location" type="button"><span class="ic">◎</span><span class="lb">Location</span></button>
     <button data-nav="menu" type="button" class="active"><span class="ic">▦</span><span class="lb">Menu</span></button>
+    <button data-nav="delivery" type="button"><span class="ic">⬢</span><span class="lb">Delivery</span></button>
     <button data-nav="profile" type="button"><span class="ic">◉</span><span class="lb">Profile</span></button>
     <button data-nav="setting" type="button"><span class="ic">⚙</span><span class="lb">Setting</span></button>
   </nav>

@@ -41,8 +41,34 @@
   document.querySelectorAll('.tabs button').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('.tabs button').forEach(function (x) { x.classList.toggle('active', x === b); });
-      ['checks', 'orders', 'money'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== b.getAttribute('data-tab')); });
+      ['checks', 'orders', 'money', 'settings'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== b.getAttribute('data-tab')); });
     });
+  });
+
+  var settingsLoaded = false;
+  function renderSettings(settings) {
+    if (!settings || settingsLoaded) return;
+    settingsLoaded = true;
+    $('set-gate-open').value = settings.gateOpen;
+    $('set-gate-close').value = settings.gateClose;
+    $('set-drop-limit').value = settings.dropLimitMinutes;
+    $('set-late-rate').value = settings.latePerMinute;
+  }
+
+  $('settings-save').addEventListener('click', function () {
+    $('settings-error').textContent = '';
+    api('/api/admin/settings', {
+      method: 'POST',
+      body: {
+        gateOpen: $('set-gate-open').value,
+        gateClose: $('set-gate-close').value,
+        dropLimitMinutes: parseInt($('set-drop-limit').value, 10),
+        latePerMinute: parseInt($('set-late-rate').value, 10),
+      },
+    }).then(function () {
+      toast('Settings saved.');
+      refresh();
+    }).catch(function (e) { $('settings-error').textContent = e.message; });
   });
 
   function enter() {
@@ -74,6 +100,7 @@
       renderChecks(data.riders);
       renderOrders(data.orders);
       renderMoney(data.settlements);
+      renderSettings(data.settings);
     }).catch(function () {});
   }
 
@@ -139,7 +166,14 @@
         '<div class="bill-row total"><span>Customer paid</span><span>Rs ' + o.paidAmount + '</span></div>' +
         (o.riderName ? '<p class="small" style="font-weight:700;margin-top:6px">Rider: ' + o.riderName + (o.fronted ? ' · Fronted Rs ' + o.fronted : '') + '</p>' : '');
       card.querySelector('.bill-row span').textContent = o.number + ' · ' + o.shopName;
-      card.querySelector('p').textContent = o.customerName + ' · Drop at ' + o.dropPoint + ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
+      card.querySelector('p').textContent = o.customerName + ' · Drop at ' + o.dropPoint +
+        (o.kind === 'gate' ? (o.note ? ' · Arriving: ' + o.note : ' · Food from Zomato or Swiggy') : ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', '));
+      if (o.deduction) {
+        var ded = document.createElement('div');
+        ded.className = 'bill-row';
+        ded.innerHTML = '<span>Late deduction</span><span>Rs -' + o.deduction + '</span>';
+        card.appendChild(ded);
+      }
       if (o.status === 'disputed') {
         var dn = document.createElement('p');
         dn.className = 'small';
@@ -256,6 +290,7 @@
       card.innerHTML = '<div class="bill-row"><span style="font-weight:800"></span><span class="pill-tag ' + tg[1] + '">' + tg[0] + '</span></div>' +
         '<div class="bill-row"><span>Food amount fronted</span><span>Rs ' + s.fronted + '</span></div>' +
         '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
+        (s.deduction ? '<div class="bill-row"><span>Late deduction</span><span>Rs -' + s.deduction + '</span></div>' : '') +
         '<div class="bill-row total"><span>Total</span><span>Rs ' + s.total + '</span></div>';
       card.querySelector('.bill-row span').textContent = s.riderName + ' · ' + s.orderNumber;
       if (s.status === 'confirming') {

@@ -6,6 +6,7 @@
   var account = null;
   try { account = JSON.parse(localStorage.getItem('je_rider_account') || 'null'); } catch (e) { account = null; }
   var requestsCache = [];
+  var mineCache = [];
 
   function toast(msg) {
     var old = document.querySelector('.toast');
@@ -61,14 +62,100 @@
     $('rider-login').classList.add('hidden');
     $('rider-main').classList.remove('hidden');
     $('rider-name').textContent = account ? account.name : 'Rider';
+    if (account) { riderMode = account.riderMode !== false; renderRiderMode(); }
     refreshMe();
     refreshRequests();
     refreshMine();
+    refreshNotifs();
     requestLocation();
     setInterval(refreshRequests, 4000);
     setInterval(refreshMine, 6000);
+    setInterval(refreshNotifs, 4000);
     setInterval(tickCountdowns, 500);
   }
+
+  /* ---------- Rider mode: the online and offline switch ----------
+     Sam's toggle at the top of the rider screen. On is bright green
+     text with the green knob on the right; off is bright red text
+     with the white knob on the left, both on the light grey pill.
+     The state is stored on the rider account on the server, so it
+     persists across sessions, and it defaults to on. While off, the
+     server shows him no new requests, refuses accepts from him and
+     sends him no notifications. */
+  var riderMode = true;
+  function renderRiderMode() {
+    var b = $('rider-mode');
+    if (!b) return;
+    b.classList.toggle('on', riderMode);
+    b.classList.toggle('off', !riderMode);
+    b.setAttribute('aria-pressed', riderMode ? 'true' : 'false');
+  }
+  $('rider-mode').addEventListener('click', function () {
+    var next = !riderMode;
+    api('/api/rider/mode', { method: 'POST', body: { on: next } }).then(function (data) {
+      riderMode = data.riderMode;
+      renderRiderMode();
+      toast(riderMode ? 'Rider mode is on. New requests will reach you.' : 'Rider mode is off. New requests will not reach you.');
+      refreshRequests();
+      refreshNotifs();
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  /* ---------- Notifications: the broadcast view ---------- */
+  function notifTime(ts) {
+    var d = new Date(ts);
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  }
+  function renderRiderNotifs(list) {
+    var wrap = $('rider-notif-list');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    if (!list || !list.length) {
+      wrap.innerHTML = '<div class="empty">No notifications yet. New food requests and main gate pickups will appear here while your rider mode is on.</div>';
+      return;
+    }
+    list.forEach(function (n) {
+      var row = document.createElement('div');
+      row.className = 'notif-row';
+      var p = document.createElement('p');
+      p.className = 'small';
+      p.style.cssText = 'font-weight:700;line-height:1.5';
+      p.textContent = n.text;
+      var t = document.createElement('p');
+      t.className = 'small muted';
+      t.style.cssText = 'font-weight:600;margin-top:2px';
+      t.textContent = notifTime(n.createdAt);
+      row.appendChild(p);
+      row.appendChild(t);
+      wrap.appendChild(row);
+    });
+  }
+  function refreshNotifs() {
+    if (!token) return;
+    api('/api/notifications').then(function (data) {
+      var b = $('rider-notif-badge');
+      if (b) {
+        b.textContent = data.unread;
+        b.classList.toggle('hidden', !data.unread);
+      }
+      if (!$('rider-notif-panel').classList.contains('hidden')) renderRiderNotifs(data.notifications);
+    }).catch(function () {});
+  }
+  $('rider-notif-bell').addEventListener('click', function () {
+    var panel = $('rider-notif-panel');
+    var opening = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !opening);
+    if (opening) {
+      api('/api/notifications').then(function (data) {
+        renderRiderNotifs(data.notifications);
+        return api('/api/notifications/seen', { method: 'POST', body: {} });
+      }).then(function () {
+        var b = $('rider-notif-badge');
+        b.textContent = '0';
+        b.classList.add('hidden');
+      }).catch(function () {});
+    }
+  });
 
   /* ---------- Verification: documents plus selfie video ---------- */
   var recordedDuration = 0;
@@ -102,6 +189,8 @@
       account = data.rider;
       localStorage.setItem('je_rider_account', JSON.stringify(account));
       locationAllowed = !!account.locationAllowed;
+      riderMode = account.riderMode !== false;
+      renderRiderMode();
       renderVerification(account.verification);
       renderLocationGate();
     }).catch(function () {});
@@ -289,6 +378,35 @@
       var order = requestsCache.find(function (o) { return o.id === el.getAttribute('data-countdown'); });
       if (order) el.textContent = countdownText(order);
     });
+    document.querySelectorAll('[data-deadline]').forEach(function (el) {
+      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-deadline'); });
+      if (order) el.textContent = deadlineText(order);
+    });
+  }
+  /* The rider side of the drop deadline: countdown, then the late
+     deduction growing, and the distance left to the 500 metre circle. */
+  function deadlineText(order) {
+    if (!order.deadlineAt) return '';
+    var now = Date.now();
+    var stopped = !!order.withinCircleAt;
+    var end = stopped ? order.withinCircleAt : now;
+    var lateMs = end - order.deadlineAt;
+    var ded = order.deduction || 0;
+    var dist = '';
+    if (typeof order.dropDistanceM === 'number') {
+      dist = stopped || order.dropDistanceM <= 500 ?
+        ' You are inside the 500 metre drop circle.' :
+        ' About ' + order.dropDistanceM + ' metres to the drop circle. Delivery opens inside it.';
+    }
+    if (lateMs <= 0) {
+      var left = Math.max(0, Math.round((order.deadlineAt - now) / 1000));
+      var mm = Math.floor(left / 60), ss = left % 60;
+      return 'Drop deadline in ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '.' + dist;
+    }
+    var mins = Math.ceil(lateMs / 60000);
+    var minText = mins === 1 ? '1 minute' : mins + ' minutes';
+    if (stopped) return 'You reached the drop circle ' + minText + ' late. Deduction: Rs ' + ded + ' from your delivery charge. It has stopped growing.';
+    return 'You are ' + minText + ' past the drop deadline. Deduction so far: Rs ' + ded + ' from your delivery charge.' + dist;
   }
   function renderRequests() {
     var wrap = $('request-list');
@@ -307,10 +425,20 @@
         '<div class="count-box mt" data-countdown="' + order.id + '"></div>' +
         '<div class="chip-row"><button type="button" class="chip" data-extra="5">+ Rs 5</button><button type="button" class="chip" data-extra="10">+ Rs 10</button></div>' +
         '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="pass">PASS</button><button type="button" class="btn btn-green" data-act="accept"></button></div>';
-      card.querySelector('.from-name').textContent = order.shopName;
-      card.querySelector('.route-text .small').textContent = order.shopArea || 'Campus shop';
+      card.querySelector('.from-name').textContent = order.kind === 'gate' ? 'Campus Main Gate' : order.shopName;
+      card.querySelector('.route-text .small').textContent = order.kind === 'gate' ? 'Collect from the Zomato or Swiggy delivery person' : (order.shopArea || 'Campus shop');
       card.querySelector('.to-name').textContent = order.dropPoint;
-      card.querySelector('p.small').textContent = itemsText + ' · Food bill Rs ' + order.foodTotal + ' (you pay at the shop and get it back)';
+      if (order.kind === 'gate') {
+        var tag = document.createElement('span');
+        tag.className = 'pill-tag blue';
+        tag.textContent = 'MAIN GATE PICKUP';
+        tag.style.marginBottom = '8px';
+        card.insertBefore(tag, card.firstChild);
+        card.querySelector('p.small').textContent = (order.note ? 'Arriving: ' + order.note + ' · ' : 'Food ordered on Zomato or Swiggy · ') +
+          'No food bill to pay. The customer already paid for the food.';
+      } else {
+        card.querySelector('p.small').textContent = itemsText + ' · Food bill Rs ' + order.foodTotal + ' (you pay at the shop and get it back)';
+      }
       card.querySelector('.fare-large').textContent = 'Rs ' + order.deliveryCharge;
       card.querySelector('[data-countdown]').textContent = countdownText(order);
       card.querySelector('[data-act="accept"]').textContent = 'ACCEPT FOR RS ' + order.deliveryCharge;
@@ -347,6 +475,7 @@
     }).catch(function () {});
   }
   function renderMine(orders) {
+    mineCache = orders;
     var wrap = $('my-list');
     wrap.innerHTML = '';
     var active = orders.filter(function (o) { return ['accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
@@ -357,10 +486,58 @@
       var card = document.createElement('div');
       card.className = 'card';
       var itemsText = order.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
-      var head = '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
-        '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
-        '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
-      if (order.status === 'accepted') {
+      var head = order.kind === 'gate'
+        ? '<h3>Main Gate Pickup · ' + order.number + '</h3>' +
+          '<p class="small muted" style="font-weight:600">' + (order.note ? 'Arriving: ' + order.note : 'Food ordered on Zomato or Swiggy') + '</p>' +
+          '<p class="small" style="font-weight:700;margin-top:4px">Collect at Campus Main Gate · Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + '</p>'
+        : '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
+          '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
+          '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
+      if (order.status === 'accepted' && order.kind === 'gate') {
+        card.innerHTML = head +
+          '<p class="small" style="font-weight:600;margin-top:10px">Go to the Campus Main Gate. The Zomato or Swiggy delivery person will be there with the food. If they ask for a handover code, tap Ask for code and the customer will send it in the app. Then add a photo of the food and tap Picked up.</p>';
+        if (order.handoverCode) {
+          var codeBox = document.createElement('div');
+          codeBox.className = 'code-box mt';
+          codeBox.innerHTML = '<div class="small" style="font-weight:700;letter-spacing:1px">HANDOVER CODE</div><div class="code"></div>';
+          codeBox.querySelector('.code').textContent = order.handoverCode;
+          card.appendChild(codeBox);
+        } else if (order.codeAskedAt) {
+          var waitLine = document.createElement('p');
+          waitLine.className = 'small';
+          waitLine.style.cssText = 'font-weight:700;margin-top:10px;color:var(--amber)';
+          waitLine.textContent = 'Code asked. Waiting for the customer to send it.';
+          card.appendChild(waitLine);
+        } else {
+          var askBtn = document.createElement('button');
+          askBtn.type = 'button';
+          askBtn.className = 'btn btn-ghost mt';
+          askBtn.textContent = 'ASK FOR CODE';
+          askBtn.addEventListener('click', function () {
+            api('/api/rider/orders/' + order.id + '/ask-code', { method: 'POST', body: {} }).then(function () {
+              toast('Code asked. The customer can send it now from his tracking screen.');
+              refreshMine();
+            }).catch(function (e) { toast(e.message); });
+          });
+          card.appendChild(askBtn);
+        }
+        var gatePickupKey = order.id + ':pickup';
+        wirePhoto(card, 'ADD PICKUP PHOTO', photoStore[gatePickupKey] || '', function (url) { photoStore[gatePickupKey] = url; });
+        var gatePickupBtn = document.createElement('button');
+        gatePickupBtn.type = 'button';
+        gatePickupBtn.className = 'btn btn-navy mt';
+        gatePickupBtn.textContent = 'PICKED UP';
+        gatePickupBtn.addEventListener('click', function () {
+          var pickupPhoto = photoStore[gatePickupKey] || '';
+          if (!pickupPhoto) { toast('Please add a photo of the picked food first.'); return; }
+          api('/api/rider/orders/' + order.id + '/pickup', { method: 'POST', body: { photo: pickupPhoto } }).then(function () {
+            delete photoStore[gatePickupKey];
+            toast('Pickup done. Head to ' + order.dropPoint + '.');
+            refreshMine();
+          }).catch(function (e) { toast(e.message); });
+        });
+        card.appendChild(gatePickupBtn);
+      } else if (order.status === 'accepted') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:600;margin-top:10px">Buy the food at the shop with your own money, enter the amount you paid, and add a photo of the picked order. The customer sees the photo as proof the food is picked.</p>' +
           '<div class="charge-input-wrap mt"><span class="rs">Rs</span><input class="charge-input" type="number" inputmode="numeric" value="' + order.foodTotal + '" data-fronted></div>';
@@ -383,7 +560,8 @@
         card.appendChild(pickupBtn);
       } else if (order.status === 'picked') {
         card.innerHTML = head +
-          '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>';
+          '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>' +
+          '<div class="count-box mt" data-deadline="' + order.id + '">' + deadlineText(order) + '</div>';
         if (order.pickupPhoto) {
           var pp = document.createElement('img');
           pp.className = 'order-photo';
@@ -434,6 +612,7 @@
       card.innerHTML = '<div class="bill-row"><span></span><span class="pill-tag"></span></div>' +
         '<div class="bill-row"><span>Food amount you paid</span><span>Rs ' + s.fronted + '</span></div>' +
         '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
+        (s.deduction ? '<div class="bill-row"><span>Late deduction</span><span>Rs -' + s.deduction + '</span></div>' : '') +
         '<div class="bill-row total"><span>Total owed to you</span><span>Rs ' + s.total + '</span></div>';
       card.querySelector('.bill-row span').textContent = 'Order ' + s.orderNumber;
       var tag = card.querySelector('.pill-tag');
