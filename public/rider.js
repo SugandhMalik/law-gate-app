@@ -258,6 +258,7 @@
 
   /* ---------- Live location (mandatory to take orders) ---------- */
   var locationAllowed = false;
+  var lastPos = null;
   var activeOrdersCache = [];
   var shareTimer = null;
   function renderLocationGate() {
@@ -292,6 +293,7 @@
   function shareOnce() {
     if (!navigator.geolocation || !locationAllowed) return;
     navigator.geolocation.getCurrentPosition(function (pos) {
+      lastPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       activeOrdersCache.forEach(function (o) {
         api('/api/rider/orders/' + o.id + '/location', { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } }).catch(function () {});
       });
@@ -413,6 +415,18 @@
     wrap.innerHTML = '';
     if (!requestsCache.length) { wrap.innerHTML = '<div class="empty">No open requests right now. New orders will appear here.</div>'; return; }
     requestsCache.forEach(function (order) {
+      /* A request with a rider already waiting for the customer
+         shows as just that: no accept and no counter until the
+         customer decides. */
+      if (order.pendingCandidate) {
+        var noteCard = document.createElement('div');
+        noteCard.className = 'card';
+        noteCard.innerHTML = '<h3></h3><p class="small" style="font-weight:600"></p>';
+        noteCard.querySelector('h3').textContent = (order.kind === 'gate' ? 'Main Gate Pickup' : order.shopName) + ' · ' + order.number;
+        noteCard.querySelector('p').textContent = order.pendingCandidate.riderName + ' is waiting for the customer to confirm. Drop at ' + order.dropPoint + ' · Fare Rs ' + order.pendingCandidate.charge;
+        wrap.appendChild(noteCard);
+        return;
+      }
       var card = document.createElement('div');
       card.className = 'card';
       var itemsText = order.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
@@ -445,10 +459,13 @@
       card.querySelectorAll('.chip').forEach(function (chip) {
         chip.addEventListener('click', function () {
           var extra = parseInt(chip.getAttribute('data-extra'), 10);
-          api('/api/rider/orders/' + order.id + '/counter', { method: 'POST', body: { extra: extra } }).then(function () {
+          var body = { extra: extra };
+          if (lastPos) { body.lat = lastPos.lat; body.lng = lastPos.lng; }
+          api('/api/rider/orders/' + order.id + '/counter', { method: 'POST', body: body }).then(function () {
             chip.classList.add('sent');
             chip.textContent = 'OFFERED RS ' + (order.deliveryCharge + extra);
-            toast('Offer sent. The customer can accept it from his waiting screen.');
+            toast('Offer sent. You are now waiting for the customer to confirm you.');
+            refreshRequests(); refreshMine();
           }).catch(function (e) { toast(e.message); });
         });
       });
@@ -457,8 +474,10 @@
       });
       card.querySelector('[data-act="accept"]').addEventListener('click', function () {
         if (!locationAllowed) { toast('Live location must be on to take orders. Please allow live location first.'); renderLocationGate(); window.scrollTo(0, 0); return; }
-        api('/api/rider/orders/' + order.id + '/accept', { method: 'POST', body: {} }).then(function () {
-          toast('Order locked to you. Go to ' + order.shopName + ' and buy the food.');
+        var body = {};
+        if (lastPos) { body.lat = lastPos.lat; body.lng = lastPos.lng; }
+        api('/api/rider/orders/' + order.id + '/accept', { method: 'POST', body: body }).then(function () {
+          toast('Sent to the customer. You are locked in once he agrees.');
           refreshRequests(); refreshMine();
         }).catch(function (e) { toast(e.message); refreshRequests(); });
       });
@@ -478,7 +497,7 @@
     mineCache = orders;
     var wrap = $('my-list');
     wrap.innerHTML = '';
-    var active = orders.filter(function (o) { return ['accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
+    var active = orders.filter(function (o) { return ['accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1 || (o.status === 'broadcast' && (o.pendingCandidate || o.youWereDeclined)); });
     activeOrdersCache = orders.filter(function (o) { return o.status === 'accepted' || o.status === 'picked'; });
     updateSharing();
     if (!active.length) { wrap.innerHTML = '<div class="empty">No deliveries in hand right now.</div>'; return; }
@@ -493,7 +512,24 @@
         : '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
           '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
           '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
-      if (order.status === 'accepted' && order.kind === 'gate') {
+      if (order.status === 'broadcast' && order.youWereDeclined) {
+        card.innerHTML = head +
+          '<div class="wait-banner">The customer did not confirm you for this order. It is open to other riders now.</div>';
+      } else if (order.status === 'broadcast' && order.pendingCandidate) {
+        card.innerHTML = head +
+          '<div class="wait-banner">Waiting for ' + order.customerName + ' to confirm you. You are locked in only once he agrees.</div>';
+        var withdrawBtn = document.createElement('button');
+        withdrawBtn.type = 'button';
+        withdrawBtn.className = 'btn btn-ghost mt';
+        withdrawBtn.textContent = 'WITHDRAW';
+        withdrawBtn.addEventListener('click', function () {
+          api('/api/rider/orders/' + order.id + '/withdraw', { method: 'POST', body: {} }).then(function () {
+            toast('You stepped back from this order.');
+            refreshMine(); refreshRequests();
+          }).catch(function (e) { toast(e.message); });
+        });
+        card.appendChild(withdrawBtn);
+      } else if (order.status === 'accepted' && order.kind === 'gate') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:600;margin-top:10px">Go to the Campus Main Gate. The Zomato or Swiggy delivery person will be there with the food. If they ask for a handover code, tap Ask for code and the customer will send it in the app. Then add a photo of the food and tap Picked up.</p>';
         if (order.handoverCode) {

@@ -838,22 +838,41 @@
       declineBox.classList.add('hidden');
       declineBox.innerHTML = '';
     }
-    (order.counters || []).forEach(function (c) {
+    /* One rider at a time waits for the customer's confirmation.
+       His accept, or his counter, put him here, and agreeing takes
+       him and his price together. Declining passes him over and
+       the request stays open for other riders. */
+    var pc = order.pendingCandidate;
+    if (pc) {
       var card = document.createElement('div');
       card.className = 'card counter-card';
-      card.innerHTML = '<h3></h3><p class="small" style="font-weight:600"></p>';
-      card.querySelector('h3').textContent = c.riderName + ' offers Rs ' + c.amount;
-      card.querySelector('p').textContent = 'That is Rs ' + c.extra + ' more than your price. The rider gets the full amount.';
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn btn-green mt'; b.textContent = 'ACCEPT THIS RIDER';
-      b.addEventListener('click', function () {
-        api('/api/orders/' + order.id + '/accept-counter', { method: 'POST', body: { counterId: c.id } }).then(function (data) {
+      card.innerHTML = '<h3></h3><p class="small" style="font-weight:600"></p><p class="small"></p><p class="small"></p>';
+      card.querySelector('h3').textContent = pc.riderName + ' wants to deliver this order';
+      var lines = card.querySelectorAll('p');
+      lines[0].textContent = 'Delivery charge Rs ' + pc.charge + (pc.isCounter ? ' (Rs ' + pc.extra + ' more than your price. The rider gets the full amount.)' : '');
+      lines[1].textContent = pc.pickupDistanceM !== null && pc.pickupDistanceM !== undefined
+        ? 'He is about ' + fmtDist(pc.pickupDistanceM) + ' from the pickup point.'
+        : 'His distance to the pickup point is not shared yet.';
+      lines[2].textContent = pc.riderIsNew ? 'New delivery partner' : 'Rated ' + pc.riderRatingAvg + ' by students · ' + pc.riderDeliveries + ' deliveries done';
+      var agree = document.createElement('button');
+      agree.type = 'button'; agree.className = 'btn btn-green mt'; agree.textContent = 'AGREE';
+      agree.addEventListener('click', function () {
+        api('/api/orders/' + order.id + '/confirm-rider', { method: 'POST', body: {} }).then(function (data) {
           lastOrder = data.order; openTracking(data.order);
         }).catch(function (e) { toast(e.message); });
       });
-      card.appendChild(b);
+      card.appendChild(agree);
+      var no = document.createElement('button');
+      no.type = 'button'; no.className = 'btn btn-ghost mt'; no.textContent = 'No, find another';
+      no.addEventListener('click', function () {
+        api('/api/orders/' + order.id + '/decline-rider', { method: 'POST', body: {} }).then(function (data) {
+          lastOrder = data.order; renderWaiting(data.order);
+          toast('Finding another rider for you.');
+        }).catch(function (e) { toast(e.message); });
+      });
+      card.appendChild(no);
       cw.appendChild(card);
-    });
+    }
     tickWaiting();
   }
   function tickWaiting() {
@@ -862,7 +881,7 @@
     var left = Math.max(0, lastOrder.windowSeconds - elapsed);
     var mm = Math.floor(left / 60), ss = left % 60;
     $('wait-timer').textContent = 'Round ends in ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
-    $('wait-raise-wrap').classList.toggle('hidden', left > 0);
+    $('wait-raise-wrap').classList.toggle('hidden', left > 0 || !!lastOrder.pendingCandidate);
   }
   $('wait-raise').addEventListener('click', function () {
     if (!currentOrderId) return;
@@ -911,7 +930,7 @@
     $('track-map-status').textContent = order.status === 'delivered' ? 'Delivered' :
       order.status === 'picked' ? 'Delivery accepted, on the way' : 'Delivery accepted';
     $('track-rider-line').textContent = order.riderName ?
-      'Rider: ' + order.riderName + (order.riderRatingAvg ? ' · Rated ' + order.riderRatingAvg + ' by students' : '') + ' · Order ' + order.number + ' · Delivery charge Rs ' + order.deliveryCharge :
+      'Rider: ' + order.riderName + (order.riderRatingAvg ? ' · Rated ' + order.riderRatingAvg + ' by students' : (order.riderIsNew ? ' · New delivery partner' : '')) + ' · Order ' + order.number + ' · Delivery charge Rs ' + order.deliveryCharge :
       'Order ' + order.number;
     /* Rider marker on the map, plotted along the shop to drop route.
        The position only reaches this page from pickup onwards. */
@@ -1580,6 +1599,9 @@
     if (approved && partnerRating && partnerRating.average) {
       ratingEl.classList.remove('hidden');
       ratingEl.textContent = 'Your rider rating: ' + partnerRating.average + ' of 5, from ' + partnerRating.count + ' ratings.';
+    } else if (approved) {
+      ratingEl.classList.remove('hidden');
+      ratingEl.textContent = 'New delivery partner. Your star rating appears after 5 completed deliveries.';
     } else {
       ratingEl.classList.add('hidden');
     }
@@ -1843,6 +1865,18 @@
     if (!partnerModeOn) { wrap.innerHTML = '<div class="empty on-dark">Your rider mode is off. Turn it on to see new requests.</div>'; return; }
     if (!requestsCache.length) { wrap.innerHTML = '<div class="empty on-dark">No open requests right now. New orders will appear here.</div>'; return; }
     requestsCache.forEach(function (order) {
+      /* A request with a rider already waiting for the customer
+         shows as just that: no accept and no counter until the
+         customer decides. */
+      if (order.pendingCandidate) {
+        var noteCard = document.createElement('div');
+        noteCard.className = 'card';
+        noteCard.innerHTML = '<h3></h3><p class="small" style="font-weight:600"></p>';
+        noteCard.querySelector('h3').textContent = (order.kind === 'gate' ? 'Main Gate Pickup' : order.shopName) + ' · ' + order.number;
+        noteCard.querySelector('p').textContent = order.pendingCandidate.riderName + ' is waiting for the customer to confirm. Drop at ' + order.dropPoint + ' · Fare Rs ' + order.pendingCandidate.charge;
+        wrap.appendChild(noteCard);
+        return;
+      }
       var card = document.createElement('div');
       card.className = 'card';
       var itemsText = order.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', ');
@@ -1912,10 +1946,13 @@
       card.querySelectorAll('.chip').forEach(function (chip) {
         chip.addEventListener('click', function () {
           var extra = parseInt(chip.getAttribute('data-extra'), 10);
-          api('/api/rider/orders/' + order.id + '/counter', { method: 'POST', body: { extra: extra } }).then(function () {
+          var body = { extra: extra };
+          if (lastPartnerPos) { body.lat = lastPartnerPos.lat; body.lng = lastPartnerPos.lng; }
+          api('/api/rider/orders/' + order.id + '/counter', { method: 'POST', body: body }).then(function () {
             chip.classList.add('sent');
             chip.textContent = 'OFFERED RS ' + (order.deliveryCharge + extra);
-            toast('Offer sent. The customer can accept it from his waiting screen.');
+            toast('Offer sent. You are now waiting for the customer to confirm you.');
+            refreshRequests(); refreshMine();
           }).catch(function (e) { toast(e.message); });
         });
       });
@@ -1924,8 +1961,10 @@
       });
       card.querySelector('[data-act="accept"]').addEventListener('click', function () {
         if (!partnerLocationAllowed) { toast('Live location must be on to take orders. Please allow live location first.'); renderLocationGate(); return; }
-        api('/api/rider/orders/' + order.id + '/accept', { method: 'POST', body: {} }).then(function () {
-          toast('Order locked to you. Go to ' + (order.kind === 'gate' ? 'the Campus Main Gate' : order.shopName) + ' and collect the food.');
+        var body = {};
+        if (lastPartnerPos) { body.lat = lastPartnerPos.lat; body.lng = lastPartnerPos.lng; }
+        api('/api/rider/orders/' + order.id + '/accept', { method: 'POST', body: body }).then(function () {
+          toast('Sent to the customer. You are locked in once he agrees.');
           refreshRequests(); refreshMine();
         }).catch(function (e) { toast(e.message); refreshRequests(); });
       });
@@ -2000,7 +2039,7 @@
     var wrap = $('my-list');
     if (!wrap) return;
     wrap.innerHTML = '';
-    var active = orders.filter(function (o) { return ['awaiting_payment', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1; });
+    var active = orders.filter(function (o) { return ['awaiting_payment', 'accepted', 'picked', 'confirming', 'disputed'].indexOf(o.status) !== -1 || (o.status === 'broadcast' && (o.pendingCandidate || o.youWereDeclined)); });
     activeOrdersCache = orders.filter(function (o) { return o.status === 'accepted' || o.status === 'picked'; });
     updateSharing();
     if (!active.length) { wrap.innerHTML = '<div class="empty on-dark">No deliveries in hand right now.</div>'; return; }
@@ -2015,7 +2054,24 @@
         : '<h3>' + order.shopName + ' · ' + order.number + '</h3>' +
           '<p class="small muted" style="font-weight:600">' + itemsText + '</p>' +
           '<p class="small" style="font-weight:700;margin-top:4px">Drop at ' + order.dropPoint + ' · Fare Rs ' + order.deliveryCharge + ' · Food bill Rs ' + order.foodTotal + '</p>';
-      if (order.status === 'awaiting_payment') {
+      if (order.status === 'broadcast' && order.youWereDeclined) {
+        card.innerHTML = head +
+          '<div class="wait-banner">The customer did not confirm you for this order. It is open to other riders now.</div>';
+      } else if (order.status === 'broadcast' && order.pendingCandidate) {
+        card.innerHTML = head +
+          '<div class="wait-banner">Waiting for ' + order.customerName + ' to confirm you. You are locked in only once he agrees.</div>';
+        var withdrawBtn = document.createElement('button');
+        withdrawBtn.type = 'button';
+        withdrawBtn.className = 'btn btn-ghost mt';
+        withdrawBtn.textContent = 'WITHDRAW';
+        withdrawBtn.addEventListener('click', function () {
+          api('/api/rider/orders/' + order.id + '/withdraw', { method: 'POST', body: {} }).then(function () {
+            toast('You stepped back from this order.');
+            refreshMine(); refreshRequests();
+          }).catch(function (e) { toast(e.message); });
+        });
+        card.appendChild(withdrawBtn);
+      } else if (order.status === 'awaiting_payment') {
         card.innerHTML = head +
           '<div class="wait-banner">The customer has not paid yet. Please do not buy anything. He has 3 minutes to pay Rs ' + order.paidAmount + ' into the app.</div>' +
           '<div class="count-box mt" data-paywait="' + order.id + '"></div>';
