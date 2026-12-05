@@ -256,8 +256,7 @@ function gateChargeFor(dropPoint, size, fragile) {
   return { sizeBase, distanceKm, distancePart, fragileFee, total };
 }
 
-/* A rider's ratings live on his delivered orders. The average is
-   only shown once he has at least 3 ratings. */
+/* A rider's ratings live on his delivered orders. */
 function riderRatingSummary(riderId) {
   let count = 0;
   let sum = 0;
@@ -265,6 +264,31 @@ function riderRatingSummary(riderId) {
     if (o.riderId === riderId && typeof o.riderRating === 'number') { count++; sum += o.riderRating; }
   }
   return { count, average: count ? Math.round((sum / count) * 10) / 10 : null };
+}
+
+/* Completed deliveries for a rider: orders he carried into the
+   confirming window or beyond. */
+function riderDeliveryCount(riderId) {
+  let n = 0;
+  for (const o of state.orders) {
+    if (o.riderId === riderId && (o.status === 'confirming' || o.status === 'delivered')) n++;
+  }
+  return n;
+}
+
+/* The rating block shown for a rider (Sam, 5 Dec 2026). Ratings are
+   collected after every delivery, but the average is only shown
+   once the rider has completed at least 5 deliveries. Before that
+   he is shown as a new delivery partner. */
+function riderRatingDisplay(riderId) {
+  const summary = riderRatingSummary(riderId);
+  const deliveries = riderDeliveryCount(riderId);
+  return {
+    count: summary.count,
+    deliveries,
+    average: deliveries >= 5 ? summary.average : null,
+    isNew: deliveries < 5,
+  };
 }
 
 /* Create an order on Razorpay for a payment the customer is about to
@@ -396,6 +420,8 @@ for (const o of state.orders) {
   if (o.riderRating === undefined) o.riderRating = null;
   if (o.actualSize === undefined) o.actualSize = null;
   if (!Array.isArray(o.gateDeclines)) o.gateDeclines = [];
+  if (o.pendingCandidate === undefined) o.pendingCandidate = null;
+  if (o.lastDeclinedRiderId === undefined) o.lastDeclinedRiderId = null;
 }
 if (!state.seq.notif) state.seq.notif = 0;
 
@@ -595,9 +621,11 @@ function publicOrder(order, viewer) {
     const rider = state.riders.find((r) => r.id === order.riderId) || state.users.find((u) => u.id === order.riderId);
     out.riderId = order.riderId;
     out.riderName = rider ? rider.name : '';
-    const summary = riderRatingSummary(order.riderId);
-    out.riderRatingCount = summary.count;
-    out.riderRatingAvg = summary.count >= 3 ? summary.average : null;
+    const display = riderRatingDisplay(order.riderId);
+    out.riderRatingCount = display.count;
+    out.riderDeliveries = display.deliveries;
+    out.riderIsNew = display.isNew;
+    out.riderRatingAvg = display.average;
     out.acceptedAt = order.acceptedAt || null;
     out.pickedAt = order.pickedAt || null;
     out.deliveredAt = order.deliveredAt || null;
@@ -607,6 +635,31 @@ function publicOrder(order, viewer) {
       out.riderLocation = order.riderLocation;
     }
   }
+  /* The rider waiting for the customer's confirmation, if any. He
+     is not locked in yet: the customer must agree first. */
+  if (order.pendingCandidate) {
+    const pc = order.pendingCandidate;
+    const display = riderRatingDisplay(pc.riderId);
+    out.pendingCandidate = {
+      riderId: pc.riderId,
+      riderName: pc.riderName,
+      charge: pc.charge,
+      extra: pc.extra || 0,
+      isCounter: !!pc.counterId,
+      pickupDistanceM: typeof pc.pickupDistanceM === 'number' ? pc.pickupDistanceM : null,
+      riderDeliveries: display.deliveries,
+      riderRatingAvg: display.average,
+      riderIsNew: display.isNew,
+      at: pc.at,
+    };
+  } else {
+    out.pendingCandidate = null;
+  }
+  /* A rider the customer did not confirm sees that on his own list
+     while the request is still open. */
+  if (viewer && order.lastDeclinedRiderId && order.lastDeclinedRiderId === viewer.id && order.status === 'broadcast') {
+    out.youWereDeclined = true;
+  }
   if (order.pickupPhoto) out.pickupPhoto = order.pickupPhoto;
   if (order.deliveryPhoto) out.deliveryPhoto = order.deliveryPhoto;
   if (order.status === 'confirming') out.confirmEndsAt = order.deliveredAt + RELEASE_SECONDS * 1000;
@@ -614,6 +667,49 @@ function publicOrder(order, viewer) {
   if (order.cancelledAt) out.cancelledAt = order.cancelledAt;
   if (order.refundAmount) out.refundAmount = order.refundAmount;
   return out;
+}
+
+/* A rider who taps accept or sends a counter is only a candidate
+   until the customer agrees (Sam, 5 Dec 2026). The order stays in
+   broadcast with this candidate on it, so other riders can see it
+   is waiting for the customer and cannot become candidates too.
+   The payment window does not start here: it starts in lockOrder,
+   at the customer's agree. The rider's distance to the pickup
+   point is worked out from the position he sends with his tap. */
+function setCandidate(order, rider, charge, counterId, body) {
+  let pickupDistanceM = null;
+  const lat = parseFloat(body && body.lat);
+  const lng = parseFloat(body && body.lng);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    const fromPlace = pickupXY(order);
+    if (fromPlace) {
+      const pl = toLatLng(fromPlace.x, fromPlace.y);
+      pickupDistanceM = Math.round(haversineM(lat, lng, pl.lat, pl.lng));
+    }
+  }
+  order.counters.forEach((c) => { if (c.status === 'pending' && c.id !== counterId) c.status = 'void'; });
+  order.pendingCandidate = {
+    riderId: rider.id,
+    riderName: rider.name,
+    charge,
+    extra: counterId ? charge - order.deliveryCharge : 0,
+    counterId: counterId || null,
+    pickupDistanceM,
+    at: Date.now(),
+  };
+}
+
+/* The customer's decision, or the rider stepping back, ends the
+   candidacy. A counter that carried the candidacy is marked with
+   the same outcome. */
+function clearCandidate(order, outcome) {
+  const pc = order.pendingCandidate;
+  if (!pc) return;
+  if (pc.counterId) {
+    const c = order.counters.find((x) => x.id === pc.counterId);
+    if (c && c.status === 'pending') c.status = outcome === 'accepted' ? 'accepted' : 'void';
+  }
+  order.pendingCandidate = null;
 }
 
 /* Locking an order no longer completes the acceptance. The order
@@ -868,6 +964,9 @@ async function api(req, res, url) {
         handoverCode: null,
         payDeadlineAt: null,
         paidAt: null,
+        pendingCandidate: null,
+        lastDeclinedRiderId: null,
+        lastDeclinedAt: null,
         reachedAt: null,
         issues: [],
         riderRating: null,
@@ -953,6 +1052,9 @@ async function api(req, res, url) {
         handoverCode: null,
         payDeadlineAt: null,
         paidAt: null,
+        pendingCandidate: null,
+        lastDeclinedRiderId: null,
+        lastDeclinedAt: null,
         reachedAt: null,
         issues: [],
         riderRating: null,
@@ -977,7 +1079,7 @@ async function api(req, res, url) {
       return sendJson(res, 200, { order: publicOrder(order, session) });
     }
 
-    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|accept-counter|not-received|send-code|pay|rate|payment-order|payment-verify|ask-more-pay|ask-more-refuse)$/);
+    const actionMatch = url.pathname.match(/^\/api\/orders\/(\w+)\/(cancel|raise|confirm-rider|decline-rider|not-received|send-code|pay|rate|payment-order|payment-verify|ask-more-pay|ask-more-refuse)$/);
     if (method === 'POST' && actionMatch) {
       const order = state.orders.find((o) => o.id === actionMatch[1] && o.customerId === me.id);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -992,6 +1094,7 @@ async function api(req, res, url) {
            order carries comes back, as before. */
         order.refundAmount = wasUnpaidParcel ? 0 : order.paidAmount;
         order.payDeadlineAt = null;
+        order.pendingCandidate = null;
         order.counters.forEach((c) => { if (c.status === 'pending') c.status = 'void'; });
         save();
         return sendJson(res, 200, { order: publicOrder(order, session), refundAmount: order.refundAmount });
@@ -1093,6 +1196,7 @@ async function api(req, res, url) {
       }
       if (action === 'raise') {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order is no longer waiting for a rider' });
+        if (order.pendingCandidate) return sendJson(res, 400, { error: 'A rider is waiting for your confirmation. Please decide on him first' });
         const elapsed = Date.now() - order.roundStartedAt;
         if (elapsed < WINDOW_SECONDS * 1000) return sendJson(res, 400, { error: 'Please wait for the current round to finish before raising the price' });
         if (order.deliveryCharge + 5 > MAX_CHARGE) return sendJson(res, 400, { error: 'The delivery charge is already at the maximum of Rs ' + MAX_CHARGE });
@@ -1102,14 +1206,33 @@ async function api(req, res, url) {
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
-      if (action === 'accept-counter') {
+      if (action === 'confirm-rider') {
+        /* The customer agrees to the rider who is waiting (Sam,
+           5 Dec 2026). Agreeing locks him in, at his counter price
+           when the candidacy came from a counter, and the 3 minute
+           payment window starts at this moment. A prepaid gate
+           parcel goes straight to accepted here, because its money
+           is already held, so the rider proceeds to the gate. */
+        const pc = order.pendingCandidate;
+        if (!pc) return sendJson(res, 400, { error: 'No rider is waiting for your confirmation' });
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order already has a rider' });
-        const counter = order.counters.find((c) => c.id === String(body.counterId || '') && c.status === 'pending');
-        if (!counter) return sendJson(res, 400, { error: 'That offer is no longer open' });
-        const rider = state.riders.find((r) => r.id === counter.riderId) || state.users.find((u) => u.id === counter.riderId);
+        const rider = state.riders.find((r) => r.id === pc.riderId) || state.users.find((u) => u.id === pc.riderId);
         if (!rider) return sendJson(res, 400, { error: 'That rider is not available' });
-        counter.status = 'accepted';
-        lockOrder(order, rider, counter.amount);
+        clearCandidate(order, 'accepted');
+        lockOrder(order, rider, pc.charge);
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
+      }
+      if (action === 'decline-rider') {
+        /* The customer says no to the waiting rider. He is passed
+           over for this request, he sees he was not confirmed, and
+           the request stays open in broadcast for other riders. */
+        const pc = order.pendingCandidate;
+        if (!pc) return sendJson(res, 400, { error: 'No rider is waiting for your confirmation' });
+        clearCandidate(order, 'void');
+        if (!order.passedBy.includes(pc.riderId)) order.passedBy.push(pc.riderId);
+        order.lastDeclinedRiderId = pc.riderId;
+        order.lastDeclinedAt = Date.now();
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
@@ -1147,8 +1270,8 @@ async function api(req, res, url) {
     if (!me) return sendJson(res, 404, { error: 'Account not found' });
 
     if (method === 'GET' && url.pathname === '/api/rider/me') {
-      const summary = riderRatingSummary(me.id);
-      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, riderMode: me.riderMode !== false, verification: me.verification, rating: { count: summary.count, average: summary.count >= 3 ? summary.average : null } } });
+      const display = riderRatingDisplay(me.id);
+      return sendJson(res, 200, { rider: { id: me.id, name: me.name, mobile: me.mobile, locationAllowed: !!me.locationAllowed, riderMode: me.riderMode !== false, verification: me.verification, rating: { count: display.count, deliveries: display.deliveries, average: display.average } } });
     }
 
     /* Rider mode, the rider's own online and offline switch. While it
@@ -1213,7 +1336,11 @@ async function api(req, res, url) {
       if (session.kind === 'customer' && me.verification.status !== 'approved') return sendJson(res, 200, { requests: [] });
       /* Main gate pickups are visible only to partners whose
          verification is approved. Everyone else never sees them. */
+      /* A partner never sees his own orders. An order he is the
+         waiting candidate on is also left out here: it sits on his
+         own list as waiting for confirmation instead. */
       const open = state.orders.filter((o) => o.status === 'broadcast' && o.customerId !== me.id && !o.passedBy.includes(me.id) &&
+        !(o.pendingCandidate && o.pendingCandidate.riderId === me.id) &&
         (o.kind !== 'gate' || me.verification.status === 'approved'));
       return sendJson(res, 200, { requests: open.slice().reverse().map((o) => publicOrder(o, session)), dropLimitMinutes: state.settings.dropLimitMinutes });
     }
@@ -1239,12 +1366,17 @@ async function api(req, res, url) {
     }
 
     if (method === 'GET' && url.pathname === '/api/rider/mine') {
-      const mine = state.orders.filter((o) => o.riderId === me.id).slice().reverse();
+      /* His locked deliveries, plus orders where he is the waiting
+         candidate, plus an order the customer just declined him on
+         while it is still open, so he sees he was not confirmed. */
+      const mine = state.orders.filter((o) => o.riderId === me.id ||
+        (o.pendingCandidate && o.pendingCandidate.riderId === me.id) ||
+        (o.lastDeclinedRiderId === me.id && o.status === 'broadcast')).slice().reverse();
       const settlements = state.settlements.filter((s) => s.riderId === me.id).slice().reverse();
       return sendJson(res, 200, { orders: mine.map((o) => publicOrder(o, session)), settlements });
     }
 
-    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|pickup|location|deliver|ask-code|reach|issue|gate-decline|ask-more)$/);
+    const riderAction = url.pathname.match(/^\/api\/rider\/orders\/(\w+)\/(accept|pass|counter|withdraw|pickup|location|deliver|ask-code|reach|issue|gate-decline|ask-more)$/);
     if (method === 'POST' && riderAction) {
       const order = state.orders.find((o) => o.id === riderAction[1]);
       if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -1252,9 +1384,23 @@ async function api(req, res, url) {
 
       if (action === 'pass') {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order is no longer open' });
+        /* Passing while he is the waiting candidate ends the
+           candidacy as well: he has stepped back from this order. */
+        if (order.pendingCandidate && order.pendingCandidate.riderId === me.id) clearCandidate(order, 'void');
         if (!order.passedBy.includes(me.id)) order.passedBy.push(me.id);
         save();
         return sendJson(res, 200, { ok: true });
+      }
+      if (action === 'withdraw') {
+        /* The waiting candidate steps back before the customer has
+           decided. The request frees at once for other riders, and
+           he is not passed over: stepping back is not a refusal. */
+        if (!order.pendingCandidate || order.pendingCandidate.riderId !== me.id) {
+          return sendJson(res, 400, { error: 'You are not waiting for confirmation on this order' });
+        }
+        clearCandidate(order, 'void');
+        save();
+        return sendJson(res, 200, { order: publicOrder(order, session) });
       }
       if (action === 'counter') {
         if (me.riderMode === false) return sendJson(res, 400, { error: 'Your rider mode is off. Turn rider mode on to take new requests' });
@@ -1263,6 +1409,10 @@ async function api(req, res, url) {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order is no longer open' });
         if (order.kind === 'gate' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Main gate pickups are only for riders whose verification is approved' });
         if (order.passedBy.includes(me.id)) return sendJson(res, 400, { error: 'You passed this order, so you cannot offer on it' });
+        if (order.pendingCandidate) {
+          if (order.pendingCandidate.riderId === me.id) return sendJson(res, 400, { error: 'You are already waiting for the customer to confirm this order' });
+          return sendJson(res, 400, { error: 'A rider is already waiting for the customer to confirm this order. Please wait for the customer to decide' });
+        }
         const extra = parseInt(body.extra, 10);
         if (extra !== 5 && extra !== 10) return sendJson(res, 400, { error: 'Offers can only be plus Rs 5 or plus Rs 10' });
         if (order.deliveryCharge + extra > MAX_CHARGE) return sendJson(res, 400, { error: 'That offer would pass the maximum delivery charge' });
@@ -1271,6 +1421,10 @@ async function api(req, res, url) {
         }
         const counter = { id: 'c' + order.id + '_' + me.id + '_' + Date.now(), riderId: me.id, riderName: me.name, extra, amount: order.deliveryCharge + extra, status: 'pending', createdAt: Date.now() };
         order.counters.push(counter);
+        /* A counter makes this rider the waiting candidate at once:
+           the customer agrees to the rider and his price together,
+           in one step. */
+        setCandidate(order, me, counter.amount, counter.id, body);
         save();
         return sendJson(res, 200, { counter });
       }
@@ -1281,8 +1435,15 @@ async function api(req, res, url) {
         if (order.status !== 'broadcast') return sendJson(res, 400, { error: 'This order already has a rider' });
         if (order.kind === 'gate' && me.verification.status !== 'approved') return sendJson(res, 400, { error: 'Main gate pickups are only for riders whose verification is approved' });
         if (order.passedBy.includes(me.id)) return sendJson(res, 400, { error: 'You passed this order, so you cannot accept it' });
+        if (order.pendingCandidate) {
+          if (order.pendingCandidate.riderId === me.id) return sendJson(res, 400, { error: 'You are already waiting for the customer to confirm this order' });
+          return sendJson(res, 400, { error: 'A rider is already waiting for the customer to confirm this order. Please wait for the customer to decide' });
+        }
         if (!me.locationAllowed) return sendJson(res, 400, { error: 'Live location must be on to take orders. Please allow live location in the rider app and try again' });
-        lockOrder(order, me, order.deliveryCharge);
+        /* Accepting makes him the waiting candidate, not the locked
+           rider. The customer agrees first, and only then does
+           lockOrder run and the payment window start. */
+        setCandidate(order, me, order.deliveryCharge, null, body);
         save();
         return sendJson(res, 200, { order: publicOrder(order, session) });
       }
