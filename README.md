@@ -1,4 +1,4 @@
-# JustEat campus delivery app
+# Foodent campus delivery app
 
 Fresh build (4 Dec 2026) from Sam's own Figma and Penpot design. A separate
 project from Khavora: no subscriptions, no discount pool, no restaurant

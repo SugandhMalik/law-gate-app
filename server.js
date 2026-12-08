@@ -1,5 +1,5 @@
 /**
- * JustEat campus delivery app.
+ * Foodent campus delivery app.
  * Fresh build. A customer orders from a listed campus shop, sets his own
  * delivery price, pays online and the platform holds the money. Student
  * riders nearby accept or counter. The rider buys the food with his own
@@ -158,6 +158,7 @@ const PLACES = POINTS.concat(HOSTELS, PGS);
 const SHOPS = [
   {
     id: 'tandoori-hub',
+    code: 'CC01',
     name: 'The Tandoori Hub',
     area: 'Campus Food Street',
     x: 0.6, y: 0.4,
@@ -213,7 +214,14 @@ const SHOPS = [
 ];
 
 function shopById(id) { return SHOPS.find((s) => s.id === id); }
-function pointByName(name) { return PLACES.find((p) => p.name === name); }
+/* The drop points in use. When the Check Centre has saved its own
+   locations from the admin map editor, those live on the state and
+   win; until then the built in list above is used, so older state
+   files and a fresh install behave exactly as before. */
+function activePlaces() {
+  return (Array.isArray(state.locations) && state.locations.length) ? state.locations : PLACES;
+}
+function pointByName(name) { return activePlaces().find((p) => p.name === name); }
 
 function distanceKm(shop, point) {
   const dx = shop.x - point.x;
@@ -364,16 +372,17 @@ function shiftSize(size, dir) {
 
 /* ---------------- State ---------------- */
 
-/* Check Centre settings. The main gate pickup hours, the drop deadline
-   and the late deduction all live here so Sam can change them any time
-   from the admin. Defaults: gate pickup 7:00 AM to 10:00 PM, drop limit
-   20 minutes from pickup, Rs 2 per late minute. */
+/* Check Centre settings. The main gate pickup hours and the delivery
+   target time all live here so Sam can change them any time from the
+   admin. Defaults: gate pickup 7:00 AM to 10:00 PM, delivery target
+   10 minutes from pickup. There is no late deduction: the rider
+   always receives the full delivery charge (Sam, 2026-12-08). The
+   target minutes stay in the dropLimitMinutes field, its old name. */
 function defaultSettings() {
   return {
     gateOpen: '07:00',
     gateClose: '22:00',
-    dropLimitMinutes: parseInt(process.env.JUSTEAT_DROP_LIMIT_MINUTES || '20', 10),
-    latePerMinute: parseInt(process.env.JUSTEAT_LATE_RUPEES_PER_MINUTE || '2', 10),
+    dropLimitMinutes: parseInt(process.env.JUSTEAT_DROP_LIMIT_MINUTES || '10', 10),
   };
 }
 
@@ -389,6 +398,7 @@ function freshState() {
     notifications: [], // broadcast events: { id, seq, type, text, orderId, createdAt }
     routeStats: {}, // shopId|point -> { charges: [] }
     settings: defaultSettings(),
+    locations: null, // admin edited drop points; null means use the built in PLACES list
   };
 }
 
@@ -400,6 +410,12 @@ try {
   }
 } catch (e) { state = freshState(); }
 if (!state.settings) state.settings = defaultSettings();
+/* Settings saved by older builds may still carry the late deduction
+   rate. It is retired now, so drop it; the rest of the saved settings
+   load exactly as before. */
+if (state.settings.latePerMinute !== undefined) delete state.settings.latePerMinute;
+if (typeof state.settings.dropLimitMinutes !== 'number') state.settings.dropLimitMinutes = defaultSettings().dropLimitMinutes;
+if (state.locations === undefined) state.locations = null;
 if (!state.notifications) state.notifications = [];
 /* Partner fields on customer accounts (the integrated model). */
 for (const u of state.users) {
@@ -459,17 +475,23 @@ function gateIsOpen(now) {
   return mins >= minutesOfDay(state.settings.gateOpen) && mins < minutesOfDay(state.settings.gateClose);
 }
 
-/* The late deduction for an order in flight. It grows by the late rate
-   for every started minute past the drop deadline, stops growing the
-   moment the rider first comes within 500 metres of the drop point,
-   and never takes more than the delivery charge itself. */
-function liveDeduction(order) {
-  if (!order.pickedAt || !order.deadlineAt) return 0;
-  const end = order.withinCircleAt || order.deliveredAt || Date.now();
-  const lateMs = end - order.deadlineAt;
-  if (lateMs <= 0) return 0;
-  const minutes = Math.ceil(lateMs / 60000);
-  return Math.min(order.deliveryCharge, minutes * (order.latePerMinute || 0));
+/* The live ETA in minutes for an order on its way. It is worked out
+   from the rider's last shared location and the drop point: the
+   straight line distance, a road factor of 1.3, and an assumed speed
+   of 12 km/h, which is 200 metres per minute. Before the first
+   location fix after pickup there is nothing to measure, so the
+   delivery target itself is shown. There is no late deduction in
+   this app: the timer is information only and the rider always
+   receives the full delivery charge (Sam, 2026-12-08). */
+function liveEtaMinutes(order) {
+  if (!order.pickedAt) return null;
+  const loc = order.riderLocation;
+  if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number' && loc.updatedAt >= order.pickedAt) {
+    const dropLl = dropLatLngOf(order);
+    const distanceM = haversineM(loc.lat, loc.lng, dropLl.lat, dropLl.lng);
+    return Math.max(1, Math.ceil(distanceM * 1.3 / 200));
+  }
+  return typeof order.dropLimitMinutes === 'number' ? order.dropLimitMinutes : null;
 }
 
 let saveTimer = null;
@@ -600,13 +622,16 @@ function publicOrder(order, viewer) {
     issues: order.issues || [],
     riderRating: typeof order.riderRating === 'number' ? order.riderRating : null,
     customerName: order.customerName,
-    /* Drop deadline, late deduction and the 500 metre circle. The
-       deduction is live while the rider is on the way and final once
-       the order is delivered. */
+    /* Delivery timer, live ETA and the 500 metre circle. The timer
+       starts at pickup with the target frozen from the settings; the
+       time shown recalculates live from the rider's distance to the
+       drop point. The deduction field stays in the payload for
+       compatibility and is always 0: no money is ever cut. */
     deadlineAt: order.deadlineAt || null,
     dropLimitMinutes: typeof order.dropLimitMinutes === 'number' ? order.dropLimitMinutes : null,
-    latePerMinute: typeof order.latePerMinute === 'number' ? order.latePerMinute : null,
-    deduction: order.status === 'picked' ? liveDeduction(order) : (order.deduction || 0),
+    targetMinutes: typeof order.dropLimitMinutes === 'number' ? order.dropLimitMinutes : null,
+    etaMinutes: order.status === 'picked' ? liveEtaMinutes(order) : null,
+    deduction: 0,
     withinCircleAt: order.withinCircleAt || null,
     dropDistanceM: typeof order.dropDistanceM === 'number' ? order.dropDistanceM : null,
     /* Main gate pickup handover code flow. The code exists only between
@@ -744,16 +769,17 @@ async function api(req, res, url) {
 
   /* Shops and suggestion are public */
   if (method === 'GET' && url.pathname === '/api/shops') {
+    const places = activePlaces();
     const pointCoords = {};
-    PLACES.forEach((p) => { pointCoords[p.name] = toLatLng(p.x, p.y); });
+    places.forEach((p) => { pointCoords[p.name] = toLatLng(p.x, p.y); });
     const shopsOut = SHOPS.map((s) => Object.assign({}, s, toLatLng(s.x, s.y)));
     const placeOut = (p) => ({ name: p.name, type: p.type, lat: toLatLng(p.x, p.y).lat, lng: toLatLng(p.x, p.y).lng });
     return sendJson(res, 200, {
       shops: shopsOut,
-      points: POINTS.map((p) => p.name),
+      points: places.filter((p) => p.type === 'point').map((p) => p.name),
       pointCoords,
-      hostels: HOSTELS.map(placeOut),
-      pgs: PGS.map(placeOut),
+      hostels: places.filter((p) => p.type === 'hostel').map(placeOut),
+      pgs: places.filter((p) => p.type === 'pg').map(placeOut),
     });
   }
   if (method === 'GET' && url.pathname === '/api/gate-status') {
@@ -1346,8 +1372,9 @@ async function api(req, res, url) {
     }
 
     /* Earnings from completed deliveries. The earning on a delivery
-       is its delivery charge minus any late deduction; the fronted
-       food amount is the rider's own money coming back, not earning. */
+       is its full delivery charge; nothing is ever deducted from it.
+       The fronted food amount is the rider's own money coming back,
+       not earning. */
     if (method === 'GET' && url.pathname === '/api/rider/earnings') {
       const done = state.settlements.filter((s) => s.riderId === me.id && ['confirming', 'payable', 'settled'].includes(s.status));
       const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
@@ -1357,10 +1384,10 @@ async function api(req, res, url) {
       let week = 0;
       const lines = done.slice().reverse().map((s) => {
         const o = state.orders.find((x) => x.id === s.orderId);
-        const earning = s.deliveryCharge - (s.deduction || 0);
+        const earning = s.deliveryCharge;
         if (s.createdAt >= dayStart.getTime()) today += earning;
         if (s.createdAt >= weekStart.getTime()) week += earning;
-        return { orderId: s.orderId, orderNumber: s.orderNumber, dropPoint: o ? o.dropPoint : '', earning, deduction: s.deduction || 0, date: s.createdAt };
+        return { orderId: s.orderId, orderNumber: s.orderNumber, dropPoint: o ? o.dropPoint : '', earning, deduction: 0, date: s.createdAt };
       });
       return sendJson(res, 200, { today, week, totalDeliveries: done.length, lines });
     }
@@ -1591,10 +1618,11 @@ async function api(req, res, url) {
         order.pickupPhoto = askMoreDone ? order.askMore.photo : body.photo;
         order.status = 'picked';
         order.pickedAt = Date.now();
-        /* The drop deadline starts now, with the current Check Centre
-           settings frozen onto this order. */
+        /* The delivery timer starts now, with the target time from
+           the current Check Centre settings frozen onto this order.
+           The timer never cuts any money: the rider always receives
+           the full delivery charge. */
         order.dropLimitMinutes = state.settings.dropLimitMinutes;
-        order.latePerMinute = state.settings.latePerMinute;
         order.deadlineAt = order.pickedAt + state.settings.dropLimitMinutes * 60000;
         order.withinCircleAt = null;
         order.deduction = 0;
@@ -1609,9 +1637,9 @@ async function api(req, res, url) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return sendJson(res, 400, { error: 'Location not received' });
         const plot = routeProgress(order, lat, lng);
         order.riderLocation = { lat, lng, progress: plot.progress, remainingKm: plot.remainingKm, updatedAt: Date.now() };
-        /* Real distance to the drop point. The first time it comes
-           within 500 metres after pickup, the late deduction stops
-           growing and the moment is recorded. */
+        /* Real distance to the drop point. It drives the live ETA,
+           and the first time it comes within 500 metres after pickup
+           the moment is recorded for the delivery gate. */
         const dropLl = dropLatLngOf(order);
         order.dropDistanceM = Math.round(haversineM(lat, lng, dropLl.lat, dropLl.lng));
         if (order.status === 'picked' && order.dropDistanceM <= 500 && !order.withinCircleAt) {
@@ -1638,9 +1666,10 @@ async function api(req, res, url) {
           return sendJson(res, 400, { error: 'You are about ' + distM + ' metres from the customer. Delivery opens when you are within 500 metres of the drop point' });
         }
         if (!order.withinCircleAt) order.withinCircleAt = loc.updatedAt || Date.now();
-        /* The deduction is final now: it stopped growing when the
-           rider first entered the 500 metre circle. */
-        order.deduction = liveDeduction(order);
+        /* No deduction, ever: the settlement is the fronted amount
+           plus the full delivery charge. The deduction field stays
+           on the record, always 0, for compatibility. */
+        order.deduction = 0;
         order.deliveryPhoto = body.photo;
         order.status = 'confirming';
         order.deliveredAt = Date.now();
@@ -1649,8 +1678,8 @@ async function api(req, res, url) {
           riderId: me.id, riderName: me.name,
           orderId: order.id, orderNumber: order.number,
           fronted: order.fronted, deliveryCharge: order.deliveryCharge,
-          deduction: order.deduction || 0,
-          total: order.fronted + order.deliveryCharge - (order.deduction || 0),
+          deduction: 0,
+          total: order.fronted + order.deliveryCharge,
           status: 'confirming', createdAt: order.deliveredAt,
           releaseAt: order.deliveredAt + RELEASE_SECONDS * 1000,
           releasedAt: null, settledAt: null, refundedAt: null, disputeResolution: null,
@@ -1693,16 +1722,74 @@ async function api(req, res, url) {
       }
       if (body.dropLimitMinutes !== undefined) {
         const v = parseInt(body.dropLimitMinutes, 10);
-        if (!Number.isFinite(v) || v < 0 || v > 240) return sendJson(res, 400, { error: 'Drop limit must be between 0 and 240 minutes' });
+        if (!Number.isFinite(v) || v < 0 || v > 240) return sendJson(res, 400, { error: 'Delivery target time must be between 0 and 240 minutes' });
         state.settings.dropLimitMinutes = v;
       }
-      if (body.latePerMinute !== undefined) {
-        const v = parseInt(body.latePerMinute, 10);
-        if (!Number.isFinite(v) || v < 0 || v > 100) return sendJson(res, 400, { error: 'Late deduction must be between Rs 0 and Rs 100 per minute' });
-        state.settings.latePerMinute = v;
-      }
+      /* The late deduction rate is retired. A latePerMinute field in
+         the request is ignored, never stored and never used. */
       save();
       return sendJson(res, 200, { settings: state.settings });
+    }
+    /* Admin map location editor. The Check Centre can rename the
+       drop points, move a point by its map pin, add a new point and
+       remove one. Locations are saved on the state as a full list in
+       route space; the first save seeds the list from the built in
+       places, so nothing changes until an admin actually edits.
+       Orders already placed keep the coordinates they were created
+       with, so moving a point never disturbs a delivery in hand. */
+    if (method === 'GET' && url.pathname === '/api/admin/locations') {
+      const out = activePlaces().map((p) => {
+        const ll = toLatLng(p.x, p.y);
+        return { name: p.name, type: p.type, lat: ll.lat, lng: ll.lng };
+      });
+      return sendJson(res, 200, { locations: out, usingCustom: Array.isArray(state.locations) && state.locations.length > 0 });
+    }
+    if (method === 'POST' && url.pathname === '/api/admin/locations') {
+      const name = String(body.name || '').trim();
+      const oldName = String(body.oldName || '').trim();
+      const type = String(body.type || '');
+      const lat = parseFloat(body.lat);
+      const lng = parseFloat(body.lng);
+      if (name.length < 1 || name.length > 60) return sendJson(res, 400, { error: 'Please give the location a name' });
+      if (!['point', 'hostel', 'pg'].includes(type)) return sendJson(res, 400, { error: 'Location type must be point, hostel or pg' });
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return sendJson(res, 400, { error: 'Please place the pin on the map' });
+      if (!Array.isArray(state.locations) || !state.locations.length) {
+        state.locations = PLACES.map((p) => ({ name: p.name, type: p.type, x: p.x, y: p.y }));
+      }
+      const clash = state.locations.find((p) => p.name === name && p.name !== oldName);
+      if (clash) return sendJson(res, 400, { error: 'Another location already uses this name' });
+      const xy = fromLatLng(lat, lng);
+      const existing = oldName ? state.locations.find((p) => p.name === oldName) : state.locations.find((p) => p.name === name);
+      if (existing) {
+        existing.name = name;
+        existing.type = type;
+        existing.x = Math.round(xy.x * 1000) / 1000;
+        existing.y = Math.round(xy.y * 1000) / 1000;
+      } else {
+        state.locations.push({ name, type, x: Math.round(xy.x * 1000) / 1000, y: Math.round(xy.y * 1000) / 1000 });
+      }
+      save();
+      const out = activePlaces().map((p) => {
+        const ll = toLatLng(p.x, p.y);
+        return { name: p.name, type: p.type, lat: ll.lat, lng: ll.lng };
+      });
+      return sendJson(res, 200, { locations: out, usingCustom: true });
+    }
+    if (method === 'POST' && url.pathname === '/api/admin/locations/delete') {
+      const name = String(body.name || '').trim();
+      if (name === 'Campus Main Gate') return sendJson(res, 400, { error: 'The Campus Main Gate point is needed by main gate pickups and cannot be removed' });
+      if (!Array.isArray(state.locations) || !state.locations.length) {
+        state.locations = PLACES.map((p) => ({ name: p.name, type: p.type, x: p.x, y: p.y }));
+      }
+      const before = state.locations.length;
+      state.locations = state.locations.filter((p) => p.name !== name);
+      if (state.locations.length === before) return sendJson(res, 404, { error: 'Location not found' });
+      save();
+      const out = activePlaces().map((p) => {
+        const ll = toLatLng(p.x, p.y);
+        return { name: p.name, type: p.type, lat: ll.lat, lng: ll.lng };
+      });
+      return sendJson(res, 200, { locations: out, usingCustom: true });
     }
     if (method === 'POST' && url.pathname === '/api/admin/verify') {
       const rider = state.riders.find((r) => r.id === String(body.riderId || '')) || state.users.find((u) => u.id === String(body.riderId || ''));
@@ -1804,5 +1891,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log('JustEat running at http://localhost:' + PORT);
+  console.log('Foodent running at http://localhost:' + PORT);
 });
