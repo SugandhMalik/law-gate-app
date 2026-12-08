@@ -1,4 +1,4 @@
-/* JustEat shared map helper.
+/* Foodent shared map helper.
    Leaflet (self hosted) with the free Esri World Dark Gray Canvas
    basemap: dark, less detailed, subdued roads and almost no labels,
    with its matching sparse reference layer on top for road and place

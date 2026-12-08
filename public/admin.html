@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>JustEat Check Centre</title>
-<meta name="description" content="JustEat admin: rider checks, orders and money.">
+<title>Foodent Check Centre</title>
+<meta name="description" content="Foodent admin: rider checks, orders and money.">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0077FF">
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="JustEat">
+<meta name="apple-mobile-web-app-title" content="Foodent">
 <link rel="icon" type="image/png" href="/images/icon-192.png">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
@@ -20,7 +20,7 @@
   <section id="admin-login" class="screen">
     <div class="login-top">
       <div class="pill-behind"></div>
-      <div class="wordmark navy">JUSTEAT</div>
+      <div class="wordmark navy">FOODENT</div>
       <p class="small muted mt" style="font-weight:600">Check Centre. Rider checks, orders and money.</p>
     </div>
     <div class="login-panel">
@@ -33,7 +33,7 @@
   <section id="admin-main" class="screen hidden">
     <div class="admin-head">
       <div class="row" style="display:flex;justify-content:space-between;align-items:center">
-        <div class="wordmark small">JUSTEAT</div>
+        <div class="wordmark small">FOODENT</div>
         <div style="font-weight:800;font-size:14px">Check Centre</div>
       </div>
     </div>
@@ -64,12 +64,10 @@
           <input id="set-gate-close" class="doc-input" type="time">
         </div>
         <div class="card">
-          <h3>Drop deadline and late deduction</h3>
-          <p class="small muted" style="font-weight:600;line-height:1.5">From the moment a rider picks up food, this much time is allowed for the drop. After that, the deduction below is taken from the delivery charge for every late minute, until the rider comes within 500 metres of the customer. The deduction never takes more than the delivery charge.</p>
-          <label class="small" style="font-weight:700;display:block;margin-top:10px">DROP LIMIT, MINUTES FROM PICKUP</label>
+          <h3>Delivery target time</h3>
+          <p class="small muted" style="font-weight:600;line-height:1.5">From the moment a rider picks up food, a delivery timer starts with this target time. The time the customer and the rider see is worked out live from the rider distance to the drop point, so it keeps updating as the rider moves. The rider always receives the full delivery charge.</p>
+          <label class="small" style="font-weight:700;display:block;margin-top:10px">DELIVERY TARGET, MINUTES FROM PICKUP</label>
           <input id="set-drop-limit" class="doc-input" type="number" inputmode="numeric" min="0" max="240">
-          <label class="small" style="font-weight:700;display:block;margin-top:10px">DEDUCTION PER LATE MINUTE, RS</label>
-          <input id="set-late-rate" class="doc-input" type="number" inputmode="numeric" min="0" max="100">
         </div>
         <div id="settings-error" class="error-text"></div>
         <button id="settings-save" class="btn btn-navy" type="button">SAVE SETTINGS</button>

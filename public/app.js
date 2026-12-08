@@ -1,4 +1,4 @@
-/* JustEat customer app. Fresh build. */
+/* Foodent customer app. Fresh build. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -11,7 +11,24 @@
     set point(v) { v ? localStorage.setItem('je_point', v) : localStorage.removeItem('je_point'); },
     get place() { try { return JSON.parse(localStorage.getItem('je_place') || 'null'); } catch (e) { return null; } },
     set place(v) { v ? localStorage.setItem('je_place', JSON.stringify(v)) : localStorage.removeItem('je_place'); },
+    get theme() { try { return localStorage.getItem('je_theme') === 'dark' ? 'dark' : 'light'; } catch (e) { return 'light'; } },
+    set theme(v) { try { localStorage.setItem('je_theme', v === 'dark' ? 'dark' : 'light'); } catch (e) {} },
   };
+
+  /* ---------- Appearance: Light and Dark ----------
+     The choice lives on the device and is applied on every start.
+     The head script in index.html sets the class before first paint;
+     this keeps the class, the Setting toggle and the browser chrome
+     colour in step whenever the choice changes. */
+  function applyTheme() {
+    var dark = store.theme === 'dark';
+    document.documentElement.classList.toggle('dark', dark);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#000000' : '#0077FF');
+    var bl = $('theme-light'); if (bl) bl.classList.toggle('active', !dark);
+    var bd = $('theme-dark'); if (bd) bd.classList.toggle('active', dark);
+  }
+  applyTheme();
 
   var shops = [];
   var points = [];
@@ -20,6 +37,7 @@
   var pgs = [];
   var gateStatus = null;
   var cart = { shopId: null, items: {} };
+  var currentView = 'menu';
   var activeCategory = 'All';
   var currentOrderId = null;
   var pollTimer = null;
@@ -47,6 +65,7 @@
   function show(id) {
     ['screen-login', 'screen-location', 'screen-main'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
     $('bottomnav').classList.toggle('hidden', id !== 'screen-main');
+    syncCartChrome();
     if (id === 'screen-location') setTimeout(initLocMap, 40);
   }
 
@@ -62,6 +81,8 @@
     });
     window.scrollTo(0, 0);
     if (name !== 'waiting' && name !== 'tracking') stopPolling();
+    currentView = name;
+    syncCartChrome();
   }
 
   function stopPolling() {
@@ -108,15 +129,16 @@
 
   /* ---------- Notifications: the broadcast view ----------
      Every new food order and every new main gate pickup is broadcast
-     to all logged in users. The unread count sits in two places: a
-     badge on the JUSTEAT logo in the header, and the Notifications
-     row on the Setting screen. Tapping either one opens this view,
-     which marks everything seen and clears both counts. A slow poll
-     keeps the counts fresh while the user is in the app, so a new
-     request shows up without the user doing anything. When
-     notification permission has been granted, the poll also raises a
-     system notification for each new broadcast, so a user sitting
-     elsewhere in the phone sees it while the app is open. */
+     to all logged in users. The unread count sits on the
+     Notifications row on the Setting screen (the Figma home header
+     has no logo button, so the Setting row is the entry now).
+     Tapping it opens this view, which marks everything seen and
+     clears the count. A slow poll keeps the count fresh while the
+     user is in the app, so a new request shows up without the user
+     doing anything. When notification permission has been granted,
+     the poll also raises a system notification for each new
+     broadcast, so a user sitting elsewhere in the phone sees it
+     while the app is open. */
   var notifTimer = null;
   var lastNotifSeq = null;
   function notifTime(ts) {
@@ -124,8 +146,6 @@
     return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
   }
   function renderNotifBadge(unread) {
-    var b = $('notif-badge');
-    if (b) { b.textContent = unread; b.classList.toggle('hidden', !unread); }
     var c = $('setting-notif-count');
     if (c) { c.textContent = unread; c.classList.toggle('hidden', !unread); }
   }
@@ -157,7 +177,7 @@
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.ready.then(function (reg) {
-      reg.showNotification('JustEat', {
+      reg.showNotification('Foodent', {
         body: n.text,
         icon: '/images/icon-192.png',
         tag: 'je-' + n.id
@@ -198,7 +218,6 @@
       return api('/api/notifications/seen', { method: 'POST', body: {} });
     }).then(function () { renderNotifBadge(0); }).catch(function () {});
   }
-  $('logo-notif').addEventListener('click', openNotifications);
   $('setting-notif').addEventListener('click', openNotifications);
   $('notif-back').addEventListener('click', function () { showView('menu'); });
 
@@ -531,6 +550,9 @@
     if (view === 'delivery') renderDelivery();
     renderGateCard();
     startNotifPoll();
+    /* The header rider pill mirrors the same partner state as the
+       Delivery tab switch, so it is refreshed on entering main too. */
+    refreshPartnerMe();
     /* Installed app launches ask for push permission here, once.
        Plain browser tab visits never ask. */
     if (isInstalledApp()) askPushPermission();
@@ -538,6 +560,8 @@
   }
   $('header-change').addEventListener('click', function () { show('screen-location'); renderLocation(); });
   $('setting-change').addEventListener('click', function () { show('screen-location'); renderLocation(); });
+  $('theme-light').addEventListener('click', function () { store.theme = 'light'; applyTheme(); });
+  $('theme-dark').addEventListener('click', function () { store.theme = 'dark'; applyTheme(); });
 
   /* ---------- Bottom nav ---------- */
   document.querySelectorAll('#bottomnav button').forEach(function (b) {
@@ -554,7 +578,7 @@
   /* ---------- Menu ---------- */
   var CATEGORIES = [
     { name: 'All', short: 'ALL' }, { name: 'Breakfast', short: 'BR' }, { name: 'North Indian', short: 'NI' },
-    { name: 'South Indian', short: 'SI' }, { name: 'Western', short: 'WE' }, { name: 'Chinese', short: 'CH' },
+    { name: 'South Indian', short: 'SI' }, { name: 'Western', short: 'WE' }, { name: 'Chinese', short: 'CHI' },
   ];
   function renderCategories() {
     var row = $('cat-row');
@@ -588,13 +612,11 @@
     shown.forEach(function (shop) {
       var card = document.createElement('div');
       card.className = 'card shop-card';
-      var minPrice = Math.min.apply(null, shop.dishes.map(function (d) { return d.price; }));
-      card.innerHTML = '<img alt=""><div class="body"><h3></h3><p class="small muted" style="font-weight:600"></p>' +
-        '<p class="small" style="font-weight:700;margin-top:6px">Items from Rs ' + minPrice + ' · ' + shop.area + '</p></div>';
+      card.innerHTML = '<img alt=""><div class="body"><h3></h3><p class="small muted" style="font-weight:600"></p></div>';
       card.querySelector('img').src = shop.photo;
       card.querySelector('img').alt = shop.name;
       card.querySelector('h3').textContent = shop.name.toUpperCase();
-      card.querySelector('p').textContent = shop.tagline;
+      card.querySelector('p').textContent = shop.area + ' · Open now';
       card.addEventListener('click', function () { openShop(shop.id); });
       list.appendChild(card);
     });
@@ -697,6 +719,24 @@
     }, 0);
   }
 
+  /* The Figma cart pill and the bottom nav share the bottom slot:
+     while the cart has items and the user is browsing (menu or shop
+     view), the black ITEMS ADDED pill shows instead of the nav, and
+     its From line names the shop the items came from by its code
+     when the shop has one. An empty cart brings the nav back. */
+  function syncCartChrome() {
+    var bar = $('cart-bar');
+    if (!bar) return;
+    var mainVisible = !$('screen-main').classList.contains('hidden');
+    var pill = cartCount() > 0 && mainVisible && (currentView === 'menu' || currentView === 'shop');
+    bar.classList.toggle('hidden', !pill);
+    if (pill) {
+      var shop = shops.find(function (s) { return s.id === cart.shopId; });
+      if (shop) $('cart-from').textContent = 'From ' + (shop.code || shop.name);
+    }
+    $('bottomnav').classList.toggle('hidden', !mainVisible || pill);
+  }
+
   function openShop(shopId) {
     if (cart.shopId !== shopId) { cart = { shopId: shopId, items: {} }; }
     var shop = shops.find(function (s) { return s.id === shopId; });
@@ -736,10 +776,7 @@
       }
       wrap.appendChild(row);
     });
-    var count = cartCount();
-    var bar = $('cart-bar');
-    bar.classList.toggle('hidden', count === 0);
-    if (count) $('cart-text').textContent = count + (count === 1 ? ' Item Added' : ' Items Added') + ' · Rs ' + cartTotal();
+    syncCartChrome();
   }
   $('cart-bar').addEventListener('click', openPay);
 
@@ -945,7 +982,7 @@
     }
     var s = stepState(order);
     var steps = [
-      { name: 'Order placed', sub: 'Payment held safely by JustEat', done: s.placed, now: !s.accepted },
+      { name: 'Order placed', sub: 'Payment held safely by Foodent', done: s.placed, now: !s.accepted },
       { name: order.kind === 'gate' ? 'Rider collecting at the main gate' : 'Rider placing the order', sub: order.status === 'awaiting_payment' ? (order.riderName + ' is waiting for your payment before he goes') : order.kind === 'gate' ? (order.riderName ? order.riderName + ' is collecting your food at the Campus Main Gate' : 'Waiting for a rider') : (order.riderName ? order.riderName + ' is buying your food at ' + order.shopName : 'Waiting for a rider'), done: s.picked || s.delivered, now: s.accepted && !s.picked },
       { name: 'Picked', sub: 'The rider has your food and is heading to you', done: s.picked && (s.delivered || order.status === 'confirming' || order.status === 'disputed'), now: s.picked && !s.delivered && order.status === 'picked' },
       { name: 'Delivered', sub: 'Photo shared at delivery. The rider is paid when the safety window ends', done: s.delivered, now: order.status === 'confirming' },
@@ -972,11 +1009,12 @@
     } else {
       locCard.classList.add('hidden');
     }
-    /* Drop deadline and late deduction, live while the rider is coming */
+    /* Live delivery time, shown while the rider is coming. It
+       recalculates from the rider distance on every refresh. */
     var dlCard = $('track-deadline');
-    if (order.status === 'picked' && order.deadlineAt) {
+    if (order.status === 'picked') {
       dlCard.classList.remove('hidden');
-      tickDeadline();
+      tickEta();
     } else {
       dlCard.classList.add('hidden');
     }
@@ -1042,7 +1080,7 @@
           order_id: data.razorpayOrderId,
           amount: Math.round(amount * 100),
           currency: 'INR',
-          name: 'JustEat',
+          name: 'Foodent',
           description: purpose === 'ask-more' ? 'Extra for a bigger parcel' : 'Campus delivery payment',
           handler: function (resp) {
             api('/api/orders/' + order.id + '/payment-verify', {
@@ -1072,7 +1110,7 @@
     var prepay = order.status === 'awaiting_prepay';
     $('track-pay-title').textContent = prepay ? 'Pay for your main gate parcel pickup' : 'Your rider is waiting. Please pay now';
     $('track-pay-text').textContent = prepay
-      ? 'You pay the expected amount first. The rider search starts only after your payment, and JustEat holds the money safely until delivery.'
+      ? 'You pay the expected amount first. The rider search starts only after your payment, and Foodent holds the money safely until delivery.'
       : 'Your rider has accepted and is waiting for your payment before he goes to buy. Please pay the complete amount within 3 minutes. If the time runs out, he is released and your order looks for another rider.';
     $('track-pay-rule').classList.toggle('hidden', !(prepay && order.itemType === 'parcel'));
     var rows = [];
@@ -1295,28 +1333,20 @@
     }
   }
 
-  function tickDeadline() {
-    if (!lastOrder || lastOrder.status !== 'picked' || !lastOrder.deadlineAt) return;
+  function tickEta() {
+    if (!lastOrder || lastOrder.status !== 'picked') return;
     var el = $('track-deadline-text');
     if (!el) return;
-    var now = Date.now();
-    var stopped = !!lastOrder.withinCircleAt;
-    var end = stopped ? lastOrder.withinCircleAt : now;
-    var lateMs = end - lastOrder.deadlineAt;
-    var ded = lastOrder.deduction || 0;
-    if (lateMs <= 0) {
-      var left = Math.max(0, Math.round((lastOrder.deadlineAt - now) / 1000));
-      var mm = Math.floor(left / 60), ss = left % 60;
-      el.textContent = 'Your rider has ' + mm + ':' + (ss < 10 ? '0' : '') + ss + ' left to reach you before the late deduction starts.' +
-        (stopped ? ' Your rider has already reached your area.' : '');
+    var eta = typeof lastOrder.etaMinutes === 'number' ? lastOrder.etaMinutes : null;
+    if (eta === null) {
+      el.textContent = 'Your rider is on the way. The live delivery time will appear here in a moment.';
       return;
     }
-    var mins = Math.ceil(lateMs / 60000);
-    var minText = mins === 1 ? '1 minute' : mins + ' minutes';
-    if (stopped) {
-      el.textContent = 'Your rider reached your area ' + minText + ' past the deadline. Deduction from the delivery charge: Rs ' + ded + '. It has stopped growing.';
+    var minText = eta === 1 ? '1 minute' : eta + ' minutes';
+    if (lastOrder.withinCircleAt || (typeof lastOrder.dropDistanceM === 'number' && lastOrder.dropDistanceM <= 500)) {
+      el.textContent = 'Your rider is arriving now, about ' + minText + ' away.';
     } else {
-      el.textContent = 'Your rider is running late, ' + minText + ' past the deadline. Deduction so far: Rs ' + ded + ' from the delivery charge. It stops growing the moment your rider reaches your area.';
+      el.textContent = 'Your rider is about ' + minText + ' away. This time updates live as your rider moves towards you.';
     }
   }
   $('track-code-send').addEventListener('click', function () {
@@ -1349,7 +1379,7 @@
 
   function startPolling() {
     stopPolling();
-    tickTimer = setInterval(function () { tickWaiting(); tickConfirm(); tickDeadline(); tickPay(); }, 500);
+    tickTimer = setInterval(function () { tickWaiting(); tickConfirm(); tickEta(); tickPay(); }, 500);
     pollTimer = setInterval(function () {
       if (!currentOrderId) return;
       api('/api/orders/' + currentOrderId).then(function (data) {
@@ -1410,13 +1440,13 @@
         var o = byId[s.orderId] || {};
         var card = document.createElement('div');
         card.className = 'card';
-        var earning = s.deliveryCharge - (s.deduction || 0);
+        var earning = s.deliveryCharge;
         card.innerHTML = '<h3></h3><p class="small muted" style="font-weight:600"></p><p class="small" style="font-weight:700;margin-top:4px"></p>';
         card.querySelector('h3').textContent = s.kind === 'effort' ? 'GATE EFFORT FEE' : (o.kind === 'gate' ? 'MAIN GATE DELIVERY' : (o.shopName || 'Delivery'));
         card.querySelectorAll('p')[0].textContent = s.orderNumber + (o.dropPoint ? ' · Drop at ' + o.dropPoint : '') + ' · ' + fmtDate(s.createdAt);
         card.querySelectorAll('p')[1].textContent = s.kind === 'effort'
           ? 'You earned Rs ' + s.total + ' for travelling to the gate'
-          : 'You earned Rs ' + earning + (s.deduction ? ' · Late deduction Rs ' + s.deduction : '');
+          : 'You earned Rs ' + earning;
         wrap.appendChild(card);
       });
     }).catch(function () {});
@@ -1587,6 +1617,14 @@
     btn.classList.toggle('on', approved && partnerModeOn);
     btn.classList.toggle('off', !(approved && partnerModeOn));
     btn.setAttribute('aria-pressed', approved && partnerModeOn ? 'true' : 'false');
+    /* The home header rider pill shows the same state: green knob
+       when an approved partner's rider mode is on, grey otherwise. */
+    var hp = $('header-rider');
+    if (hp) {
+      hp.classList.toggle('on', approved && partnerModeOn);
+      hp.classList.toggle('off', !(approved && partnerModeOn));
+      hp.setAttribute('aria-pressed', approved && partnerModeOn ? 'true' : 'false');
+    }
     var status = $('partner-status');
     if (v.status === 'none') status.textContent = 'You are not a delivery partner yet. Send your documents below to join.';
     else if (v.status === 'pending') status.textContent = 'Your documents are with the Check Centre. Once they are approved, you can switch rider mode on and take requests.';
@@ -1621,7 +1659,10 @@
     if (approved) renderLocationGate();
   }
 
-  $('partner-mode').addEventListener('click', function () {
+  /* One rider mode state, two controls: the Delivery tab switch and
+     the home header pill both call this, and renderPartner keeps
+     both in step. */
+  function toggleRiderMode() {
     if (partnerVerification.status !== 'approved') {
       toast('Only approved delivery partners can turn rider mode on. Send your documents and wait for the Check Centre to approve them.');
       return;
@@ -1634,7 +1675,16 @@
       if (partnerModeOn) { refreshRequests(); refreshNotifs(); }
       else { requestsCache = []; renderRequests(); }
     }).catch(function (e) { toast(e.message); });
+  }
+  $('partner-mode').addEventListener('click', toggleRiderMode);
+  /* The header pill toggles rider mode for an approved partner; for
+     anyone else it opens the Delivery view, where verification and
+     the switch live. */
+  $('header-rider').addEventListener('click', function () {
+    if (partnerVerification.status === 'approved') toggleRiderMode();
+    else enterMain('delivery');
   });
+  $('header-profile').addEventListener('click', function () { enterMain('profile'); });
 
   /* ---------- Partner joining: documents plus selfie video ---------- */
   var recordedDuration = 0;
@@ -1803,37 +1853,33 @@
     var mm = Math.floor(left / 60), ss = left % 60;
     return 'Respond within ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
   }
-  function deadlineText(order) {
-    if (!order.deadlineAt) return '';
-    var now = Date.now();
-    var stopped = !!order.withinCircleAt;
-    var end = stopped ? order.withinCircleAt : now;
-    var lateMs = end - order.deadlineAt;
-    var ded = order.deduction || 0;
+  /* The live ETA on a delivery in hand. The server works it out
+     from the rider distance to the drop point, so it keeps moving
+     as he rides. The timer never cuts any money. */
+  function etaText(order) {
+    if (order.status !== 'picked') return '';
     var dist = '';
     if (typeof order.dropDistanceM === 'number') {
-      dist = stopped || order.dropDistanceM <= 500 ?
+      dist = order.dropDistanceM <= 500 ?
         ' You are inside the 500 metre drop circle.' :
         ' About ' + order.dropDistanceM + ' metres to the drop circle. Delivery opens inside it.';
     }
-    if (lateMs <= 0) {
-      var left = Math.max(0, Math.round((order.deadlineAt - now) / 1000));
-      var mm = Math.floor(left / 60), ss = left % 60;
-      return 'Drop deadline in ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '.' + dist;
+    var eta = typeof order.etaMinutes === 'number' ? order.etaMinutes : null;
+    if (eta === null) return 'Delivery target: ' + (order.targetMinutes || 10) + ' minutes from pickup.' + dist;
+    var minText = eta === 1 ? '1 minute' : eta + ' minutes';
+    if (typeof order.dropDistanceM === 'number' && order.dropDistanceM <= 500) {
+      return 'Arriving now, about ' + minText + ' to the drop point.' + dist;
     }
-    var mins = Math.ceil(lateMs / 60000);
-    var minText = mins === 1 ? '1 minute' : mins + ' minutes';
-    if (stopped) return 'You reached the drop circle ' + minText + ' late. Deduction: Rs ' + ded + ' from your delivery charge. It has stopped growing.';
-    return 'You are ' + minText + ' past the drop deadline. Deduction so far: Rs ' + ded + ' from your delivery charge.' + dist;
+    return 'About ' + minText + ' to the drop point. The time updates live from your distance.' + dist;
   }
   function tickPartnerClocks() {
     document.querySelectorAll('[data-countdown]').forEach(function (el) {
       var order = requestsCache.find(function (o) { return o.id === el.getAttribute('data-countdown'); });
       if (order) el.textContent = countdownText(order);
     });
-    document.querySelectorAll('[data-deadline]').forEach(function (el) {
-      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-deadline'); });
-      if (order) el.textContent = deadlineText(order);
+    document.querySelectorAll('[data-eta]').forEach(function (el) {
+      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-eta'); });
+      if (order) el.textContent = etaText(order);
     });
     document.querySelectorAll('[data-paywait]').forEach(function (el) {
       var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-paywait'); });
@@ -1913,7 +1959,7 @@
       card.querySelector('.fare-large').textContent = 'Rs ' + order.deliveryCharge;
       /* The facts a Blinkit or Zomato rider sees before accepting:
          where the pickup is, how far everything is, what he pays at
-         the shop, what he receives in full, and the drop deadline. */
+         the shop, what he receives in full, and the delivery target. */
       var facts = document.createElement('div');
       facts.className = 'facts-box';
       var lines = [];
@@ -1928,7 +1974,7 @@
         lines.push('Parcel. Expected size: ' + sizeLabel(order.declaredSize || 'small') + ', customer declared.');
         if (order.fragile) lines.push('FRAGILE. This parcel needs careful handling.');
         var gb = order.chargeBreakdown || {};
-        lines.push('Charge set by JustEat: size Rs ' + (gb.sizeBase || 0) + ' plus distance Rs ' + (gb.distancePart || 0) + (gb.fragileFee ? ' plus fragile care Rs ' + gb.fragileFee : '') + '. It never changes.');
+        lines.push('Charge set by Foodent: size Rs ' + (gb.sizeBase || 0) + ' plus distance Rs ' + (gb.distancePart || 0) + (gb.fragileFee ? ' plus fragile care Rs ' + gb.fragileFee : '') + '. It never changes.');
         lines.push('Nothing to pay at the gate.');
       } else if (order.kind === 'gate') {
         lines.push('Food. Size ' + sizeLabel(order.declaredSize || 'small') + ', customer declared. Nothing to pay at the gate.');
@@ -1936,7 +1982,7 @@
         lines.push('You pay Rs ' + order.foodTotal + ' at the shop from your own pocket. You get it back with your fare after delivery.');
       }
       lines.push('You receive the full delivery charge of Rs ' + order.deliveryCharge + '.');
-      lines.push('Drop deadline: ' + partnerDropLimit + ' minutes from pickup.');
+      lines.push('Delivery target: ' + partnerDropLimit + ' minutes from pickup.');
       facts.innerHTML = lines.map(function (t) { return '<div class="fact-line"></div>'; }).join('');
       facts.querySelectorAll('.fact-line').forEach(function (el, i) { el.textContent = lines[i]; });
       var anchor = card.querySelector('p.small');
@@ -2299,7 +2345,7 @@
       } else if (order.status === 'picked') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>' +
-          '<div class="count-box mt" data-deadline="' + order.id + '">' + deadlineText(order) + '</div>';
+          '<div class="count-box mt" data-eta="' + order.id + '">' + etaText(order) + '</div>';
         if (order.reachedAt) {
           var rp = document.createElement('p');
           rp.className = 'small';
@@ -2373,7 +2419,6 @@
       card.innerHTML = '<div class="bill-row"><span></span><span class="pill-tag"></span></div>' +
         '<div class="bill-row"><span>Food amount you paid</span><span>Rs ' + s.fronted + '</span></div>' +
         '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
-        (s.deduction ? '<div class="bill-row"><span>Late deduction</span><span>Rs -' + s.deduction + '</span></div>' : '') +
         '<div class="bill-row total"><span>Total owed to you</span><span>Rs ' + s.total + '</span></div>';
       card.querySelector('.bill-row span').textContent = 'Order ' + s.orderNumber;
       var tag = card.querySelector('.pill-tag');

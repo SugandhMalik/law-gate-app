@@ -1,5 +1,5 @@
-/* JustEat app shell service worker. API calls are never cached. */
-const CACHE = 'justeat-shell-v11';
+/* Foodent app shell service worker. API calls are never cached. */
+const CACHE = 'foodent-shell-v16';
 const SHELL = [
   '/',
   '/admin',

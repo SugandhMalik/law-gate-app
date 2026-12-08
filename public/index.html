@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>JustEat, campus food delivery</title>
+<title>Foodent, campus food delivery</title>
 <meta name="description" content="Campus food delivery where you set the delivery price and student riders deliver.">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0077FF">
+<script>try { if (localStorage.getItem('je_theme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}</script>
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="JustEat">
+<meta name="apple-mobile-web-app-title" content="Foodent">
 <link rel="icon" type="image/png" href="/images/icon-192.png">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
@@ -20,15 +21,16 @@
 
   <!-- 01 Splash -->
   <div id="splash" class="splash">
-    <div class="wordmark">JUSTEAT</div>
-    <div class="tag">Campus food, delivered by students</div>
+    <div class="wordmark">FOODENT</div>
+    <div class="tag">Food delivery by students</div>
+    <div class="tag" style="margin-top:8px">10 minute delivery, anywhere</div>
   </div>
 
   <!-- 02 Login -->
   <section id="screen-login" class="screen hidden">
     <div class="login-top">
       <div class="pill-behind"></div>
-      <div class="wordmark navy">JUSTEAT</div>
+      <div class="wordmark navy">FOODENT</div>
       <p class="small muted mt" style="font-weight:600">Order from campus shops. You set the delivery price.</p>
     </div>
     <div class="login-panel">
@@ -97,29 +99,30 @@
 
   <!-- Main area -->
   <section id="screen-main" class="screen hidden">
-    <div class="grad-header">
-      <div class="row">
-        <button id="logo-notif" class="wordmark small logo-btn" type="button" aria-label="Notifications">JUSTEAT<span id="notif-badge" class="logo-badge hidden">0</span></button>
-        <div style="text-align:right">
-          <div class="deliver-label">Deliver to</div>
-          <div class="deliver-point" id="header-point">Hostel Block</div>
-          <button class="change-link" id="header-change" type="button">Tap to change Location</button>
-        </div>
+    <div class="home-header">
+      <div class="hh-left">
+        <div class="hh-mark">FOODENT <span class="hh-in">in</span></div>
+        <div class="hh-ten">10 MIN</div>
+        <button id="header-change" class="hh-locbtn" type="button">
+          <span class="hh-locline"><span class="hh-locword">LOCATION</span><span id="header-point">BH01</span></span>
+          <span class="hh-sub">Tap to change location</span>
+        </button>
+      </div>
+      <div class="hh-right">
+        <button id="header-rider" class="rider-pill off" type="button" aria-pressed="false" aria-label="Rider mode">
+          <span class="rp-text">RIDER<br>MODE</span>
+          <span class="rp-knob"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.2" cy="17.6" r="2.5"/><circle cx="18.8" cy="17.6" r="2.5"/><path d="M5.2 17.6 8.4 10h4.8l2.1 4.8h3.5M13.2 10l1.5-3.2h2.3M8.4 10H6.2l-1.2 2.8"/></svg></span>
+        </button>
+        <button id="header-profile" class="profile-btn" type="button" aria-label="Profile">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.4" r="4.2"/><path d="M3.4 20.4c1-4.1 4.4-6.2 8.6-6.2s7.6 2.1 8.6 6.2z"/></svg>
+        </button>
       </div>
     </div>
 
     <!-- 04 Menu -->
     <div id="view-menu">
-      <div class="pad" id="gate-card-wrap" style="padding-bottom:0">
-        <div id="gate-card" class="card hidden" style="border:2px solid var(--blue);margin-bottom:0">
-          <h3>Getting food from Zomato or Swiggy?</h3>
-          <p class="small" style="font-weight:600;line-height:1.5">Their delivery person stops at the Campus Main Gate. A verified student rider can collect your food there and bring it to your hostel.</p>
-          <p class="small" id="gate-card-status" style="font-weight:700;margin-top:6px"></p>
-          <button id="gate-card-btn" class="btn btn-navy mt" type="button">RAISE A MAIN GATE PICKUP</button>
-        </div>
-      </div>
-      <div class="pad" style="padding-bottom:0">
-        <input id="search" class="search-box" type="text" placeholder="Search shops or dishes">
+      <div class="pad" style="padding-top:8px;padding-bottom:0">
+        <input id="search" class="search-box" type="text" autocomplete="off" aria-label="Search shops or dishes">
       </div>
       <div class="cat-row" id="cat-row"></div>
       <div class="pad" id="shop-list" style="padding-top:8px"></div>
@@ -130,6 +133,14 @@
          this screen. -->
     <div id="view-delivery" class="hidden">
       <div class="pad">
+        <div id="gate-card-wrap" style="margin-bottom:14px">
+          <div id="gate-card" class="card hidden" style="border:2px solid var(--blue);margin-bottom:0">
+            <h3>Getting food from Zomato or Swiggy?</h3>
+            <p class="small" style="font-weight:600;line-height:1.5">Their delivery person stops at the Campus Main Gate. A verified student rider can collect your food there and bring it to your hostel.</p>
+            <p class="small" id="gate-card-status" style="font-weight:700;margin-top:6px"></p>
+            <button id="gate-card-btn" class="btn btn-navy mt" type="button">RAISE A MAIN GATE PICKUP</button>
+          </div>
+        </div>
         <div class="partner-block">
           <div class="partner-title">DELIVERY PARTNER</div>
           <button id="partner-mode" class="rider-mode off" type="button" aria-pressed="false">
@@ -184,7 +195,6 @@
         <p id="shop-tag" class="small muted" style="font-weight:600;margin:3px 0 14px"></p>
         <div id="dish-list"></div>
       </div>
-      <button id="cart-bar" class="cart-bar hidden" type="button"><span id="cart-text">0 Items Added</span><span>Order Now</span></button>
     </div>
 
     <!-- 06 Pay Order -->
@@ -200,7 +210,7 @@
         <div class="charge-input-wrap"><span class="rs">Rs</span><input id="pay-charge" class="charge-input" type="number" inputmode="numeric" min="15" max="300"></div>
         <p class="small muted mt" style="font-weight:600">Suggested Delivery Charge <b id="pay-suggest" style="color:var(--navy-text)"></b> <span id="pay-suggest-note"></span></p>
         <div class="green-note">Minimum Delivery charge is 15rs for this delivery</div>
-        <p class="small" style="font-weight:600">You pay once a rider accepts your order. Your payment stays safely held by JustEat until the food is delivered.</p>
+        <p class="small" style="font-weight:600">You pay once a rider accepts your order. Your payment stays safely held by Foodent until the food is delivered.</p>
         <div class="rule-note">Cancellation rule: you can cancel free until a rider accepts your order. Once a rider accepts, you get 3 minutes to pay. If you do not pay in time, the rider is released and your order looks for another rider.</div>
         <div id="pay-error" class="error-text"></div>
         <button id="pay-now" class="btn btn-navy mt" type="button">PLACE ORDER AND FIND A RIDER</button>
@@ -234,7 +244,7 @@
           <input type="checkbox" id="gate-fragile">
           <span><b>FRAGILE</b><br><span class="small muted" style="font-weight:600">Needs careful handling. A care fee of Rs 10 is added.</span></span>
         </label>
-        <h3 style="font-size:16px;margin:16px 0 8px">Delivery charge, set by JustEat</h3>
+        <h3 style="font-size:16px;margin:16px 0 8px">Delivery charge, set by Foodent</h3>
         <div class="card" style="margin:0">
           <div class="bill-row"><span id="gate-size-line">Size</span><span id="gate-size-amt"></span></div>
           <div class="bill-row"><span id="gate-dist-line">Distance</span><span id="gate-dist-amt"></span></div>
@@ -344,7 +354,7 @@
           <p class="small hidden" id="track-rated" style="font-weight:700;color:var(--green);margin-top:6px"></p>
         </div>
         <div id="track-deadline" class="card hidden">
-          <h3>Drop deadline</h3>
+          <h3>Delivery time</h3>
           <p class="small" style="font-weight:600;line-height:1.55" id="track-deadline-text"></p>
         </div>
         <div id="track-code" class="card hidden">
@@ -411,23 +421,35 @@
           <span id="setting-notif-count" class="notif-count hidden">0</span>
         </button>
         <div class="card">
+          <h3>Appearance</h3>
+          <div class="choice-row" style="margin-top:4px">
+            <button id="theme-light" class="choice-btn active" type="button">Light</button>
+            <button id="theme-dark" class="choice-btn" type="button">Dark</button>
+          </div>
+        </div>
+        <div class="card">
           <h3>Delivery point</h3>
           <p class="small muted" style="font-weight:600">Your food is delivered to <b id="setting-point"></b>.</p>
           <button id="setting-change" class="btn btn-navy mt" type="button">CHANGE LOCATION</button>
         </div>
         <div class="card">
-          <h3>How JustEat works</h3>
+          <h3>How Foodent works</h3>
           <p class="small" style="font-weight:600;line-height:1.55">You order from a campus shop and set your own delivery price. Student riders nearby can accept your price or offer a higher one. Your payment stays safely held until the food is delivered. The rider buys your food at the shop with his own money and gets that amount plus your full delivery charge back on delivery.</p>
         </div>
         <div class="card">
           <h3>About</h3>
-          <p class="small muted" style="font-weight:600">JustEat campus delivery. Made for students, run by students.</p>
+          <p class="small muted" style="font-weight:600">Foodent campus delivery. Food delivery by students. 10 minute delivery, anywhere.</p>
         </div>
       </div>
     </div>
 
     <div class="nav-space"></div>
   </section>
+
+  <button id="cart-bar" class="cart-bar hidden" type="button">
+    <span class="cb-left"><span class="cb-title">ITEMS ADDED</span><span class="cb-from" id="cart-from">From CC01</span></span>
+    <span class="cb-arrow" aria-hidden="true"><svg viewBox="0 0 48 28"><rect x="1" y="10.5" width="31" height="7" rx="3.5"/><path d="M29 1.5 46.5 14 29 26.5z"/></svg></span>
+  </button>
 
   <nav id="bottomnav" class="bottomnav hidden">
     <button data-nav="location" type="button"><span class="ic">◎</span><span class="lb">Location</span></button>

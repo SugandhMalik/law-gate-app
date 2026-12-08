@@ -18,7 +18,7 @@
 
 
 
-/* JustEat design system. Blue gradient identity, Holtwood One SC display, Inter body. */
+/* Foodent design system. Blue gradient identity, Holtwood One SC display, Inter body. */
 :root {
   --blue: #0077FF;
   --navy: #000E60;
@@ -109,6 +109,49 @@ a { color: var(--blue); }
 .deliver-point { font-family: 'Holtwood One SC', serif; font-size: 14px; margin-top: 3px; }
 .change-link { color: #fff; font-size: 12px; font-weight: 700; text-decoration: underline; background: none; border: none; padding: 0; }
 
+/* Home header from Sam's Figma design (2026-12-08): the FOODENT in
+   10 MIN lockup and the location line on the left, the RIDER MODE
+   pill and the profile circle on the right. Same layout in both
+   modes; only the colours follow the mode. Figma frame 390 wide:
+   wordmark at x14, rider pill 87x38 at x239, profile 38x38 at x334. */
+.home-header {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding: 28px 18px 2px 14px;
+}
+.hh-mark { font-family: 'Holtwood One SC', serif; font-size: 15px; line-height: 1.1; color: var(--navy-text); }
+.hh-in { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 11px; }
+.hh-ten { font-family: 'Holtwood One SC', serif; font-size: 24px; line-height: 1.05; color: var(--blue); margin-top: 1px; }
+.hh-locbtn { display: block; background: none; border: none; padding: 0; margin-top: 5px; text-align: left; cursor: pointer; }
+.hh-locline { display: flex; align-items: baseline; gap: 7px; line-height: 1.15; }
+.hh-locword { font-family: 'Holtwood One SC', serif; font-size: 13px; color: var(--navy-text); }
+#header-point { font-size: 11px; font-weight: 400; color: var(--ink); }
+.hh-sub { display: block; font-size: 10px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+.hh-right { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+.rider-pill {
+  position: relative; width: 87px; height: 38px; flex: 0 0 auto;
+  border-radius: 999px; border: 1.5px solid var(--line);
+  background: #fff; padding: 0; cursor: pointer;
+}
+.rp-text {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  font-family: 'Holtwood One SC', serif; font-size: 9.5px; line-height: 1.3;
+  color: var(--blue); text-align: left; padding-top: 2px;
+}
+.rp-knob {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 29px; height: 29px; border-radius: 50%;
+  background: #c3cad6;
+  display: flex; align-items: center; justify-content: center;
+}
+.rp-knob svg { width: 17px; height: 17px; }
+.rider-pill.on .rp-knob { background: var(--green); }
+.profile-btn {
+  width: 38px; height: 38px; flex: 0 0 auto;
+  border: none; border-radius: 50%; background: var(--blue);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.profile-btn svg { width: 21px; height: 21px; fill: #fff; }
+
 /* Login */
 .login-top {
   background: #fff;
@@ -196,43 +239,48 @@ a { color: var(--blue); }
 /* Search and categories */
 .search-box {
   width: 100%;
+  height: 38px;
   border: 1.5px solid var(--line);
   border-radius: 999px;
-  padding: 12px 16px;
+  padding: 0 16px;
   font-size: 14px;
   background: #fff;
   outline: none;
 }
 .cat-row {
   display: flex;
-  gap: 12px;
+  gap: 17px;
   overflow-x: auto;
-  padding: 14px 16px 6px;
+  padding: 14px 8px 6px;
   scrollbar-width: none;
   align-items: flex-start;
 }
 .cat-row::-webkit-scrollbar { display: none; }
-.cat { text-align: center; flex: 0 0 auto; background: none; border: none; }
+.cat { text-align: center; flex: 0 0 48px; min-width: 0; padding: 0; background: none; border: none; }
 .cat .circle {
-  width: 56px; height: 56px;
+  width: 48px; height: 48px;
   border-radius: 50%;
-  background: var(--grad);
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
   display: flex; align-items: center; justify-content: center;
   font-family: 'Holtwood One SC', serif;
   font-size: 15px;
   margin: 0 auto 5px;
-  border: 3px solid transparent;
+  border: 1.5px solid var(--line);
 }
-.cat span { font-size: 11px; font-weight: 700; color: var(--ink); display: block; max-width: 62px; }
-.cat.active .circle { border-color: var(--blue); box-shadow: 0 0 0 2px #cfe6ff; }
-.cat.active span { color: var(--navy-text); }
+.cat span { font-size: 11px; font-weight: 700; color: var(--ink); display: block; width: 66px; margin-left: -9px; line-height: 1.15; }
+.cat.active .circle {
+  color: var(--blue); border-color: transparent;
+  box-shadow: 0 0 0 2px var(--blue), 0 0 14px rgba(0, 119, 255, 0.45);
+}
+.cat.active span { color: var(--blue); }
 
 /* Shop cards and dishes */
-.shop-card { padding: 0; overflow: hidden; cursor: pointer; }
-.shop-card img { width: 100%; height: 150px; object-fit: cover; display: block; }
+#shop-list { padding-left: 20px; padding-right: 20px; }
+.shop-card { padding: 0; overflow: hidden; cursor: pointer; margin-bottom: 14px; }
+.shop-card img { width: 100%; height: 128px; object-fit: cover; display: block; }
 .shop-card .body { padding: 12px 14px 14px; }
-.shop-card h3 { font-size: 17px; }
+.shop-card h3 { font-family: 'Holtwood One SC', serif; font-size: 15px; }
 .badge-new { background: var(--green); color: #fff; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; letter-spacing: 0.5px; }
 .dish-row {
   display: flex; gap: 12px; align-items: center;
@@ -253,18 +301,27 @@ a { color: var(--blue); }
   border: none; background: var(--grad); color: #fff; font-weight: 800;
   border-radius: 999px; padding: 9px 18px; font-size: 13px;
 }
+/* The Figma cart pill: black, thin white border, blue ITEMS ADDED,
+   the From shop line under it and one large white arrow. Figma:
+   328x47 at x36, floating in the bottom slot the nav usually takes. */
 .cart-bar {
   position: fixed;
   left: 50%; transform: translateX(-50%);
-  bottom: 92px;
-  width: min(398px, calc(100% - 32px));
+  bottom: 30px;
+  width: min(328px, calc(100% - 62px));
+  height: 47px;
   z-index: 39;
-  background: var(--grad); color: #fff;
-  border-radius: 14px; padding: 13px 16px;
+  background: #000; color: #fff;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-radius: 999px; padding: 0 16px 0 17px;
   display: flex; justify-content: space-between; align-items: center;
-  font-weight: 800; box-shadow: 0 8px 20px rgba(0, 14, 96, 0.35);
-  cursor: pointer; border: none; font-size: 14.5px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
 }
+.cb-left { display: flex; flex-direction: column; align-items: flex-start; }
+.cb-title { font-family: 'Holtwood One SC', serif; font-size: 15px; line-height: 1.1; color: var(--blue); padding-top: 3px; }
+.cb-from { font-size: 10.5px; font-weight: 600; color: #fff; margin-top: 1px; }
+.cb-arrow svg { width: 44px; height: 26px; fill: #fff; display: block; }
 
 /* CSS map graphic */
 .map-graphic {
@@ -674,3 +731,115 @@ video.clip-preview { width: 100%; border-radius: 14px; background: #0b1030; aspe
 .issue-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .issue-btn { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 12px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
 .decline-note { background: rgba(255, 255, 255, 0.16); border: 1.5px solid rgba(255, 255, 255, 0.5); border-radius: 12px; padding: 11px 13px; font-size: 13.5px; font-weight: 700; line-height: 1.5; }
+
+/* Dark mode (Sam, 2026-12-08): the Dark OLED look on his own
+   background, a linear gradient from black #000000 at the top to
+   dark navy #000E60 at the bottom. Chosen in Setting, saved on the
+   device, applied by the dark class on the root element. Light mode
+   above is untouched; every rule here is scoped under html.dark. */
+html.dark {
+  color-scheme: dark;
+  --dark-grad: linear-gradient(180deg, #000000 0%, #000E60 100%);
+  --ink: #F5F5F7;
+  --muted: #9B9BA4;
+  --line: rgba(255, 255, 255, 0.13);
+  --card: rgba(11, 11, 15, 0.78);
+}
+html.dark body { background: #000000; }
+html.dark .phone { background: var(--dark-grad); background-attachment: fixed; }
+
+/* Sam gradient surfaces: splash, headers and the gradient sheets */
+html.dark .splash { background: var(--dark-grad); }
+html.dark .grad-header { background: var(--dark-grad); }
+html.dark .loc-sheet { background: var(--dark-grad); }
+html.dark .waiting-panel { background: var(--dark-grad); }
+
+/* Login: clear top, dark glass panel */
+html.dark .login-top { background: transparent; }
+html.dark .wordmark.navy { color: #fff; border-color: rgba(255, 255, 255, 0.95); }
+html.dark .login-panel { background: rgba(11, 11, 15, 0.82); border: 1px solid var(--line); }
+
+/* Delivery partner block becomes a dark glass panel */
+html.dark .partner-block { background: rgba(11, 11, 15, 0.82); border: 1px solid var(--line); }
+
+/* White surfaces become near black translucent panels */
+html.dark .dish-row { background: var(--card); }
+html.dark .search-box { background: #2B2D39; color: var(--ink); border-color: transparent; }
+html.dark .point-option { background: var(--card); color: var(--ink); }
+html.dark .doc-input { background: var(--card); color: var(--ink); border-color: var(--line); }
+html.dark .charge-input-wrap { background: var(--card); }
+html.dark .issue-btn { background: var(--card); color: var(--ink); border-color: var(--line); }
+
+/* Navy display text on dark surfaces turns white or light blue */
+html.dark .shop-big, html.dark .fare-large, html.dark .confirm-count,
+html.dark .setting-row-title, html.dark .hist-h { color: #F5F5F7; }
+html.dark .charge-input-wrap .rs { color: #7FB5FF; }
+html.dark #pay-suggest { color: #7FB5FF !important; }
+html.dark .error-text { color: #FF9A8A; }
+
+/* Primary and active elements carry the app blue glow */
+html.dark .btn-navy { background: var(--blue); box-shadow: 0 0 18px rgba(0, 119, 255, 0.45); }
+html.dark .stepper { background: var(--blue); box-shadow: 0 0 16px rgba(0, 119, 255, 0.5); }
+html.dark .add-btn { background: var(--blue); box-shadow: 0 0 14px rgba(0, 119, 255, 0.45); }
+html.dark .btn-ghost { background: rgba(11, 11, 15, 0.6); color: var(--ink); border-color: var(--line); }
+
+/* Category circles per the Figma design: black fill, thin light
+   border, white codes; the active circle drops the border for blue
+   letters and a blue outer glow */
+html.dark .cat .circle { background: #000; border-color: rgba(255, 255, 255, 0.35); color: #fff; }
+html.dark .cat span { color: #E8E8EC; }
+html.dark .cat.active .circle {
+  border-color: transparent; color: var(--blue);
+  box-shadow: 0 0 0 2px #01469D, 0 0 18px rgba(0, 119, 255, 0.75);
+}
+html.dark .cat.active span { color: #fff; }
+
+/* Home header in dark: white lockup text on the gradient, the rider
+   pill a dark panel with a light border */
+html.dark .hh-mark { color: #fff; }
+html.dark .hh-locword { color: #fff; }
+html.dark .rider-pill { background: rgba(11, 11, 15, 0.82); border-color: rgba(255, 255, 255, 0.28); }
+
+/* Bottom nav: dark glass pill, active item glows blue */
+html.dark .bottomnav {
+  background: rgba(5, 5, 10, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+html.dark .bottomnav button { color: #6E6E73; }
+html.dark .bottomnav button.active {
+  background: rgba(0, 119, 255, 0.18); color: #4DA3FF;
+  text-shadow: 0 0 8px rgba(0, 119, 255, 0.8);
+}
+
+/* Choice buttons and chips */
+html.dark .choice-btn { background: rgba(11, 11, 15, 0.6); color: #7FB5FF; }
+html.dark .choice-btn.active { background: var(--blue); color: #fff; border-color: transparent; box-shadow: 0 0 16px rgba(0, 119, 255, 0.45); }
+html.dark .chip { background: rgba(11, 11, 15, 0.6); color: #7FB5FF; }
+html.dark .chip:active { background: rgba(0, 119, 255, 0.18); }
+html.dark .chip.sent { background: var(--blue); color: #fff; }
+html.dark .count-box { background: rgba(0, 119, 255, 0.14); border-color: rgba(0, 119, 255, 0.4); color: #7FB5FF; }
+
+/* Tinted notes and status blocks */
+html.dark .green-note, html.dark .paid-banner { background: rgba(31, 157, 85, 0.16); border-color: rgba(31, 157, 85, 0.45); color: #63D68F; }
+html.dark .rule-note, html.dark .wait-banner, html.dark .fragile-row { background: rgba(183, 121, 31, 0.16); border-color: rgba(240, 220, 178, 0.35); color: #EBCB8B; }
+html.dark .facts-box { background: rgba(0, 119, 255, 0.12); border-color: rgba(0, 119, 255, 0.35); }
+html.dark .verify-status.none { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+html.dark .verify-status.pending { background: rgba(183, 121, 31, 0.18); color: #EBCB8B; }
+html.dark .verify-status.approved { background: rgba(31, 157, 85, 0.16); color: #63D68F; }
+html.dark .verify-status.rejected { background: rgba(192, 57, 43, 0.18); color: #FF9A8A; }
+html.dark .pill-tag { background: rgba(255, 255, 255, 0.09); color: var(--ink); }
+html.dark .pill-tag.green { background: rgba(31, 157, 85, 0.16); color: #63D68F; }
+html.dark .pill-tag.amber { background: rgba(183, 121, 31, 0.18); color: #EBCB8B; }
+html.dark .pill-tag.red { background: rgba(192, 57, 43, 0.18); color: #FF9A8A; }
+html.dark .pill-tag.blue { background: rgba(0, 119, 255, 0.16); color: #7FB5FF; }
+
+/* Tracking steps, route line, stars, progress */
+html.dark .steps .step-dot { background: rgba(255, 255, 255, 0.14); color: #C9C9CF; }
+html.dark .steps li.done .step-dot { background: var(--green); color: #fff; }
+html.dark .steps li.now .step-dot { background: var(--blue); color: #fff; box-shadow: 0 0 0 4px rgba(0, 119, 255, 0.3); }
+html.dark .route-dots .rl { background: rgba(255, 255, 255, 0.22); }
+html.dark .progress-track { background: rgba(255, 255, 255, 0.14); }
+html.dark .star-btn { background: rgba(0, 119, 255, 0.1); border-color: rgba(0, 119, 255, 0.3); color: #8E8E93; }
+html.dark .star-btn.on { background: rgba(183, 121, 31, 0.16); border-color: #f5a623; color: #f5a623; }

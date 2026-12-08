@@ -1,4 +1,4 @@
-/* JustEat Check Centre. Fresh build. Rider checks, orders and money only. */
+/* Foodent Check Centre. Fresh build. Rider checks, orders and money only. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -52,7 +52,6 @@
     $('set-gate-open').value = settings.gateOpen;
     $('set-gate-close').value = settings.gateClose;
     $('set-drop-limit').value = settings.dropLimitMinutes;
-    $('set-late-rate').value = settings.latePerMinute;
   }
 
   $('settings-save').addEventListener('click', function () {
@@ -63,7 +62,6 @@
         gateOpen: $('set-gate-open').value,
         gateClose: $('set-gate-close').value,
         dropLimitMinutes: parseInt($('set-drop-limit').value, 10),
-        latePerMinute: parseInt($('set-late-rate').value, 10),
       },
     }).then(function () {
       toast('Settings saved.');
@@ -168,11 +166,33 @@
       card.querySelector('.bill-row span').textContent = o.number + ' · ' + o.shopName;
       card.querySelector('p').textContent = o.customerName + ' · Drop at ' + o.dropPoint +
         (o.kind === 'gate' ? (o.note ? ' · Arriving: ' + o.note : ' · Food from Zomato or Swiggy') : ' · ' + o.items.map(function (i) { return i.name + ' × ' + i.qty; }).join(', '));
-      if (o.deduction) {
-        var ded = document.createElement('div');
-        ded.className = 'bill-row';
-        ded.innerHTML = '<span>Late deduction</span><span>Rs -' + o.deduction + '</span>';
-        card.appendChild(ded);
+      if (o.kind === 'gate') {
+        var sizeLine = document.createElement('p');
+        sizeLine.className = 'small';
+        sizeLine.style.cssText = 'font-weight:700;margin-top:6px';
+        sizeLine.textContent = (o.itemType === 'parcel' ? 'Parcel' : 'Food') +
+          ' · Declared size: ' + (o.declaredSize || 'small') +
+          (o.actualSize ? ' · Actual size at the gate: ' + o.actualSize : ' · Actual size not recorded yet') +
+          (o.fragile ? ' · Fragile' : '');
+        card.appendChild(sizeLine);
+        (o.gateDeclines || []).forEach(function (d) {
+          var dl = document.createElement('p');
+          dl.className = 'small';
+          dl.style.cssText = 'font-weight:700;margin-top:4px;color:var(--amber)';
+          dl.textContent = 'Declined at the gate by ' + d.riderName + ': ' + d.label + '. Actual size recorded: ' + d.actualSize + '. The request went back to broadcast.';
+          card.appendChild(dl);
+        });
+        if (o.askMore) {
+          var am = document.createElement('p');
+          am.className = 'small';
+          am.style.cssText = 'font-weight:700;margin-top:4px;color:var(--amber)';
+          am.textContent = o.askMore.status === 'pending'
+            ? 'Ask more is waiting on the customer: extra Rs ' + o.askMore.extra + ' for actual size ' + o.askMore.actualSize + '.'
+            : o.askMore.status === 'paid'
+              ? 'Ask more paid by the customer: extra Rs ' + o.askMore.extra + '. Final charge Rs ' + o.deliveryCharge + '.'
+              : 'Ask more refused by the customer. Order closed, Rs ' + (o.effortFee || 5) + ' effort fee to the rider, Rs ' + (o.refundAmount || 0) + ' refunded.';
+          card.appendChild(am);
+        }
       }
       if (o.status === 'disputed') {
         var dn = document.createElement('p');
@@ -290,7 +310,6 @@
       card.innerHTML = '<div class="bill-row"><span style="font-weight:800"></span><span class="pill-tag ' + tg[1] + '">' + tg[0] + '</span></div>' +
         '<div class="bill-row"><span>Food amount fronted</span><span>Rs ' + s.fronted + '</span></div>' +
         '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
-        (s.deduction ? '<div class="bill-row"><span>Late deduction</span><span>Rs -' + s.deduction + '</span></div>' : '') +
         '<div class="bill-row total"><span>Total</span><span>Rs ' + s.total + '</span></div>';
       card.querySelector('.bill-row span').textContent = s.riderName + ' · ' + s.orderNumber;
       if (s.status === 'confirming') {

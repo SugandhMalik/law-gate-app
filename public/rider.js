@@ -1,4 +1,4 @@
-/* JustEat rider app. Fresh build. */
+/* Foodent rider app. Fresh build. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -380,35 +380,29 @@
       var order = requestsCache.find(function (o) { return o.id === el.getAttribute('data-countdown'); });
       if (order) el.textContent = countdownText(order);
     });
-    document.querySelectorAll('[data-deadline]').forEach(function (el) {
-      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-deadline'); });
-      if (order) el.textContent = deadlineText(order);
+    document.querySelectorAll('[data-eta]').forEach(function (el) {
+      var order = mineCache.find(function (o) { return o.id === el.getAttribute('data-eta'); });
+      if (order) el.textContent = etaText(order);
     });
   }
-  /* The rider side of the drop deadline: countdown, then the late
-     deduction growing, and the distance left to the 500 metre circle. */
-  function deadlineText(order) {
-    if (!order.deadlineAt) return '';
-    var now = Date.now();
-    var stopped = !!order.withinCircleAt;
-    var end = stopped ? order.withinCircleAt : now;
-    var lateMs = end - order.deadlineAt;
-    var ded = order.deduction || 0;
+  /* The rider side of the live ETA: the server works it out from
+     his distance to the drop point, and the distance left to the
+     500 metre circle rides along. The timer never cuts any money. */
+  function etaText(order) {
+    if (order.status !== 'picked') return '';
     var dist = '';
     if (typeof order.dropDistanceM === 'number') {
-      dist = stopped || order.dropDistanceM <= 500 ?
+      dist = order.dropDistanceM <= 500 ?
         ' You are inside the 500 metre drop circle.' :
         ' About ' + order.dropDistanceM + ' metres to the drop circle. Delivery opens inside it.';
     }
-    if (lateMs <= 0) {
-      var left = Math.max(0, Math.round((order.deadlineAt - now) / 1000));
-      var mm = Math.floor(left / 60), ss = left % 60;
-      return 'Drop deadline in ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '.' + dist;
+    var eta = typeof order.etaMinutes === 'number' ? order.etaMinutes : null;
+    if (eta === null) return 'Delivery target: ' + (order.targetMinutes || 10) + ' minutes from pickup.' + dist;
+    var minText = eta === 1 ? '1 minute' : eta + ' minutes';
+    if (typeof order.dropDistanceM === 'number' && order.dropDistanceM <= 500) {
+      return 'Arriving now, about ' + minText + ' to the drop point.' + dist;
     }
-    var mins = Math.ceil(lateMs / 60000);
-    var minText = mins === 1 ? '1 minute' : mins + ' minutes';
-    if (stopped) return 'You reached the drop circle ' + minText + ' late. Deduction: Rs ' + ded + ' from your delivery charge. It has stopped growing.';
-    return 'You are ' + minText + ' past the drop deadline. Deduction so far: Rs ' + ded + ' from your delivery charge.' + dist;
+    return 'About ' + minText + ' to the drop point. The time updates live from your distance.' + dist;
   }
   function renderRequests() {
     var wrap = $('request-list');
@@ -597,7 +591,7 @@
       } else if (order.status === 'picked') {
         card.innerHTML = head +
           '<p class="small" style="font-weight:600;margin-top:10px">Your live location is being shared. At the drop point, take a photo of the delivered order and tap Delivered.</p>' +
-          '<div class="count-box mt" data-deadline="' + order.id + '">' + deadlineText(order) + '</div>';
+          '<div class="count-box mt" data-eta="' + order.id + '">' + etaText(order) + '</div>';
         if (order.pickupPhoto) {
           var pp = document.createElement('img');
           pp.className = 'order-photo';
@@ -648,7 +642,6 @@
       card.innerHTML = '<div class="bill-row"><span></span><span class="pill-tag"></span></div>' +
         '<div class="bill-row"><span>Food amount you paid</span><span>Rs ' + s.fronted + '</span></div>' +
         '<div class="bill-row"><span>Delivery charge</span><span>Rs ' + s.deliveryCharge + '</span></div>' +
-        (s.deduction ? '<div class="bill-row"><span>Late deduction</span><span>Rs -' + s.deduction + '</span></div>' : '') +
         '<div class="bill-row total"><span>Total owed to you</span><span>Rs ' + s.total + '</span></div>';
       card.querySelector('.bill-row span').textContent = 'Order ' + s.orderNumber;
       var tag = card.querySelector('.pill-tag');
